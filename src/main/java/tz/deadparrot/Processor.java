@@ -7,16 +7,34 @@ import tz.deadparrot.utils.SoundSettingsOpener;
 import tz.deadparrot.utils.SystemUtils;
 import tz.deadparrot.utils.Printer;
 import tz.deadparrot.utils.ParrotQuotes;
-import tz.deadparrot.utils.AudioDeviceManager;
 
-import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.LineUnavailableException;
 import java.io.IOException;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 @Slf4j
 public class Processor {
     private AudioRecorder audioRecorder;
     private Listener listener;
+    private Supplier<AudioRecorder> recorderFactory = Processor::createAudioRecorder;
+    private Function<AudioRecorder, Listener> listenerFactory = Listener::new;
+    private Supplier<AudioMarker> markerFactory = AudioMarker::new;
+    private Supplier<AudioResourcesPreloader> preloaderFactory = AudioResourcesPreloader::new;
+    Thread shutdownHook;
+
+    public Processor() {
+    }
+
+    Processor(Supplier<AudioRecorder> recorderFactory,
+              Function<AudioRecorder, Listener> listenerFactory,
+              Supplier<AudioMarker> markerFactory,
+              Supplier<AudioResourcesPreloader> preloaderFactory) {
+        this.recorderFactory = recorderFactory;
+        this.listenerFactory = listenerFactory;
+        this.markerFactory = markerFactory;
+        this.preloaderFactory = preloaderFactory;
+    }
 
     public void init() {
 
@@ -26,7 +44,7 @@ public class Processor {
         setupShutdownHook();
 
         try {
-            new AudioResourcesPreloader().copyMarkerToTemp();
+            preloaderFactory.get().copyMarkerToTemp();
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -41,7 +59,7 @@ public class Processor {
         }
 
         if (Settings.MARKER_MODE) {
-            new AudioMarker().runMarkerMode(this);
+            markerFactory.get().runMarkerMode(this);
         } else if (!Settings.SPY_MODE && !Settings.MARKER_MODE) {
             log.info(Constants.RUNNING_IN_STANDARD_MODE);
         }
@@ -68,49 +86,28 @@ public class Processor {
 
     private void initializeComponents() {
         try {
-            // Get selected input device
-            AudioDeviceManager.AudioDevice inputDevice = null;
-            if (Settings.SELECTED_INPUT_DEVICE != null) {
-                java.util.List<AudioDeviceManager.AudioDevice> devices = AudioDeviceManager.getInputDevices();
-                inputDevice = AudioDeviceManager.findDeviceByName(Settings.SELECTED_INPUT_DEVICE, devices);
-            }
-
-            // Get selected audio format
-            AudioFormat selectedFormat = null;
-            if (Settings.SELECTED_AUDIO_FORMAT != null) {
-                // Parse the format string (e.g., "44100 Hz, 16-bit, 2 ch")
-                selectedFormat = parseAudioFormatString(Settings.SELECTED_AUDIO_FORMAT);
-            }
-
-            audioRecorder = new AudioRecorder(inputDevice, selectedFormat);
-            listener = new Listener(audioRecorder, inputDevice, selectedFormat);
-            listener.start();
-        } catch (LineUnavailableException e) {
+            audioRecorder = recorderFactory.get();
+        } catch (RuntimeException e) {
             log.error(Constants.LINE_UNAVAILABLE, e);
+            throw e;
+        }
+
+        listener = listenerFactory.apply(audioRecorder);
+        listener.start();
+    }
+
+    private static AudioRecorder createAudioRecorder() {
+        try {
+            return new AudioRecorder();
+        } catch (LineUnavailableException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private AudioFormat parseAudioFormatString(String formatString) {
-        // Format string is like "44100 Hz, 16-bit, 2 ch"
-        try {
-            String[] parts = formatString.split(",");
-            if (parts.length >= 3) {
-                float sampleRate = Float.parseFloat(parts[0].trim().split(" ")[0]);
-                int sampleSizeInBits = Integer.parseInt(parts[1].trim().split("-")[0]);
-                int channels = Integer.parseInt(parts[2].trim().split(" ")[0]);
-
-                return new AudioFormat(sampleRate, sampleSizeInBits, channels, true, false);
-            }
-        } catch (Exception e) {
-            log.warn("Failed to parse audio format string: " + formatString, e);
-        }
-        return null;
-    }
-
 
     private void setupShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown));
+        shutdownHook = new Thread(this::shutdown);
+        Runtime.getRuntime().addShutdownHook(shutdownHook);
     }
 
     void shutdown() {

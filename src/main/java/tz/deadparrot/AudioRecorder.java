@@ -1,7 +1,7 @@
 package tz.deadparrot;
 
 import lombok.extern.slf4j.Slf4j;
-import tz.deadparrot.utils.AudioDeviceManager;
+import tz.deadparrot.utils.AudioLevelAnalyzer;
 import tz.deadparrot.utils.FileUtils;
 import tz.deadparrot.utils.WaveWriterUtil;
 
@@ -11,66 +11,26 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class AudioRecorder {
-    private AudioFormat selectedAudioFormat;
-    DataLine.Info dataInfo;
+    DataLine.Info dataInfo = new DataLine.Info(TargetDataLine.class, Settings.AUDIO_FORMAT);
     TargetDataLine recorderLine;
     AudioInputStream recordingStream;
-    AudioPlayer audioPlayer;
+    AudioPlayer audioPlayer = new AudioPlayer();
     File outputFile;
     Thread audioRecorderThread;
     WaveWriterUtil waveWriterUtil = new WaveWriterUtil();
 
     public AudioRecorder() throws LineUnavailableException {
-        this(null, null);
+        this(AudioInputProvider.SYSTEM);
     }
 
-    public AudioRecorder(AudioDeviceManager.AudioDevice inputDevice, AudioFormat audioFormat) throws LineUnavailableException {
-        // Determine which format to use
-        if (audioFormat != null) {
-            this.selectedAudioFormat = audioFormat;
-        } else {
-            this.selectedAudioFormat = Settings.DEFAULT_AUDIO_FORMAT;
-        }
-
-        // Initialize audio player with selected output device
-        AudioDeviceManager.AudioDevice outputDevice = null;
-        if (Settings.SELECTED_OUTPUT_DEVICE != null) {
-            java.util.List<AudioDeviceManager.AudioDevice> devices = AudioDeviceManager.getOutputDevices();
-            outputDevice = AudioDeviceManager.findDeviceByName(Settings.SELECTED_OUTPUT_DEVICE, devices);
-        }
-        this.audioPlayer = new AudioPlayer(outputDevice);
-
-        // Determine which device to use
-        Mixer selectedMixer = null;
-        if (inputDevice != null) {
-            try {
-                selectedMixer = AudioSystem.getMixer(inputDevice.getMixerInfo());
-                log.info("Using selected input device: " + inputDevice.getName());
-            } catch (Exception e) {
-                log.warn("Failed to open selected input device, falling back to default: " + e.getMessage());
-                selectedMixer = null;
-            }
-        }
-
-        // Get the data line info
-        dataInfo = new DataLine.Info(TargetDataLine.class, selectedAudioFormat);
-
-        if (!AudioSystem.isLineSupported(dataInfo)) {
+    AudioRecorder(AudioInputProvider audioInputProvider) throws LineUnavailableException {
+        if (!audioInputProvider.isLineSupported(dataInfo)) {
             log.error(Constants.LINE_NOT_SUPPORTED);
         }
 
-        try {
-            if (selectedMixer != null) {
-                recorderLine = (TargetDataLine) selectedMixer.getLine(dataInfo);
-            } else {
-                recorderLine = (TargetDataLine) AudioSystem.getLine(dataInfo);
-            }
-            recordingStream = new AudioInputStream(recorderLine);
-            log.info(Constants.LINE_IN_READY);
-        } catch (LineUnavailableException e) {
-            log.error("Failed to get recording line: " + e.getMessage());
-            throw e;
-        }
+        recorderLine = audioInputProvider.getLine(dataInfo);
+        recordingStream = new AudioInputStream(recorderLine);
+        log.info(Constants.LINE_IN_READY);
     }
 
     public void record() throws LineUnavailableException {
@@ -99,7 +59,7 @@ public class AudioRecorder {
         // Wait for either timeout or silence detection
         long startTime = System.currentTimeMillis();
         try {
-            while (recordingActive.get() && !silenceDetected.get()) {
+            while (recordingActive.get() && !silenceDetected.get() && audioRecorderThread.isAlive()) {
                 Thread.sleep(100); // Check every 100ms
 
                 // Check if we've exceeded max recording time
@@ -129,9 +89,9 @@ public class AudioRecorder {
         }
     }
 
-    private void recordWithMonitoring(AudioInputStream audioStream, File outputFile,
-                                      int silenceThreshold, int silenceDurationMs,
-                                      AtomicBoolean silenceDetected, AtomicBoolean recordingActive)
+    void recordWithMonitoring(AudioInputStream audioStream, File outputFile,
+                               int silenceThreshold, int silenceDurationMs,
+                               AtomicBoolean silenceDetected, AtomicBoolean recordingActive)
             throws IOException {
 
         AudioFormat format = audioStream.getFormat();
@@ -154,7 +114,7 @@ public class AudioRecorder {
                 totalBytesWritten += bytesRead;
 
                 // Monitor audio level
-                double audioLevel = calculateAudioLevel(buffer, bytesRead, format);
+                double audioLevel = AudioLevelAnalyzer.calculateAudioLevel(buffer, bytesRead, format);
 
                 if (audioLevel > silenceThreshold) {
                     lastSoundTime = System.currentTimeMillis();
@@ -165,40 +125,10 @@ public class AudioRecorder {
             }
 
             // Update WAV header with actual data size
+            bos.flush();
             waveWriterUtil.startUpdateWavHeader(outputFile, totalBytesWritten);
         }
     }
-
-    private double calculateAudioLevel(byte[] buffer, int bytesRead, AudioFormat format) {
-        if (format.getSampleSizeInBits() == 16) {
-            // 16-bit audio
-            long sum = 0;
-            int sampleCount = 0;
-
-            for (int i = 0; i < bytesRead - 1; i += 2) {
-                short sample;
-                if (format.isBigEndian()) {
-                    sample = (short) ((buffer[i] << 8) | (buffer[i + 1] & 0xFF));
-                } else {
-                    sample = (short) ((buffer[i + 1] << 8) | (buffer[i] & 0xFF));
-                }
-                sum += Math.abs(sample);
-                sampleCount++;
-            }
-
-            return sampleCount > 0 ? (double) sum / sampleCount : 0;
-        } else if (format.getSampleSizeInBits() == 8) {
-            // 8-bit audio
-            long sum = 0;
-            for (int i = 0; i < bytesRead; i++) {
-                sum += Math.abs(buffer[i] - 128); // 8-bit is unsigned, center at 128
-            }
-            return bytesRead > 0 ? (double) sum / bytesRead : 0;
-        }
-
-        return 0; // Unsupported format
-    }
-
 
     public void stop() {
         recorderLine.stop();

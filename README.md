@@ -1,6 +1,6 @@
-# DeadParrot
+# ![Diagram](https://github.com/TechnoZombie/DeadParrot/blob/main/img/DeadParrotSmall.png?raw=true) DeadParrot
 
-DeadParrot is a Java-based audio repeater for amateur radio use. It listens for audio, records when sound is detected, and plays the recording back after sound stops or a maximum recording period is reached. The project includes a Swing GUI, settings persistence, and utilities for audio-device discovery and WAV handling.
+**DeadParrot** is a Java-based audio repeater designed for use in amateur radio setups. It listens for audio input, records the audio for a defined period or until silence is detected, and then plays back the same recording — just like a parrot!
 
 Version: 2.0.0-SNAPSHOT
 
@@ -53,11 +53,12 @@ Defaults (from Settings.java)
 2. Ensure Java 21 is installed: `java -version`
 3. Run the application: `java -jar deadparrot-2.0.0-SNAPSHOT.jar`
 
-### First Run
-1. Launch the application; the GUI will appear.
-2. Select input and output devices from the dropdowns.
-3. Click **START** to begin monitoring for audio.
-4. Speak or transmit into the microphone; the application records and plays back automatically.
+## 📸 Screenshots
+<p align="center">
+  <img src="images/dp01.png" width="30%">
+  <img src="images/dp02.png" width="30%">
+  <img src="images/dp03.png" width="30%">
+</p>
 
 ---
 
@@ -89,6 +90,17 @@ Notes & troubleshooting
 - If you get a "Line not supported" error, use the GUI's Audio Tools → Run Audio Probe to find supported formats.
 - Check OS sound settings if no input/output devices are visible.
 
+### Core Components
+- **`Main.java`** – Application entry point; launches either the GUI or console-based processor based on settings.
+- **`DeadParrotGUI.java`** – Full-featured graphical user interface with Swing/FlatLaf framework.
+- **`Processor.java`** – Main coordinator that initializes components and manages the application lifecycle.
+- **`AudioRecorder.java`** – Manages microphone input, records sound, detects silence, and writes to a WAV file.
+- **`AudioPlayer.java`** – Plays the recorded audio, leading ping sound, and marker sounds.
+- **`Listener.java`** – Constantly monitors for sound to trigger the recording process.
+- **`AudioMarker.java`** – Handles marker mode operation with periodic marker playback.
+- **`Settings.java`** – Centralized configuration management for all application settings.
+- **`Constants.java`** – Central repository for constant strings and system messages.
+
 ### Utility Classes
 - **`AudioDeviceManager.java`** – Discovers and manages available audio input/output devices and formats.
 - **`FileUtils.java`** – Handles directory creation, OS detection, and file operations.
@@ -103,6 +115,19 @@ Notes & troubleshooting
 
 Contributing
 Pull requests and issues are welcome. Keep changes focused and verify builds with `mvn package`.
+- **`AudioLevelAnalyzer.java`** – Pure audio-sample analysis used by the listener and recorder.
+
+## 🧪 Tests
+
+Run the test suite with `mvn test`. To enforce the core-logic coverage target, run
+`mvn verify`; JaCoCo requires at least 99% line coverage across
+`AudioLevelAnalyzer`, `AudioResourcesPreloader`, and `WaveWriterUtil`. A full coverage report is generated at
+`target/site/jacoco/index.html`.
+
+The coverage gate focuses on deterministic logic that can be tested without audio
+devices, an operating-system desktop, or a graphical display. The report still
+includes the rest of the application, whose hardware and UI integration requires
+separate environment-dependent tests.
 
 ---
 

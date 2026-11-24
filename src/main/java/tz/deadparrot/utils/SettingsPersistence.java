@@ -6,6 +6,7 @@ import tz.deadparrot.Settings;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Properties;
 
 @Slf4j
@@ -14,6 +15,10 @@ public class SettingsPersistence {
     private static final String SETTINGS_FILE = "deadparrot.settings";
 
     public static void saveSettings() {
+        saveSettings(Path.of(SETTINGS_FILE));
+    }
+
+    static void saveSettings(Path settingsFile) {
 
         Properties properties = new Properties();
 
@@ -35,20 +40,7 @@ public class SettingsPersistence {
 
         properties.setProperty("easterEgg", String.valueOf(Settings.EASTER_EGG));
 
-        // Audio device and format settings
-        if (Settings.SELECTED_INPUT_DEVICE != null) {
-            properties.setProperty("selectedInputDevice", Settings.SELECTED_INPUT_DEVICE);
-        }
-
-        if (Settings.SELECTED_OUTPUT_DEVICE != null) {
-            properties.setProperty("selectedOutputDevice", Settings.SELECTED_OUTPUT_DEVICE);
-        }
-
-        if (Settings.SELECTED_AUDIO_FORMAT != null) {
-            properties.setProperty("selectedAudioFormat", Settings.SELECTED_AUDIO_FORMAT);
-        }
-
-        try (FileOutputStream fos = new FileOutputStream(SETTINGS_FILE)) {
+        try (FileOutputStream fos = new FileOutputStream(settingsFile.toFile())) {
 
             properties.store(fos, "DeadParrot Settings");
 
@@ -60,10 +52,14 @@ public class SettingsPersistence {
     }
 
     public static void loadSettings() {
+        loadSettings(Path.of(SETTINGS_FILE));
+    }
+
+    static void loadSettings(Path settingsFile) {
 
         Properties properties = new Properties();
 
-        try (FileInputStream fis = new FileInputStream(SETTINGS_FILE)) {
+        try (FileInputStream fis = new FileInputStream(settingsFile.toFile())) {
 
             properties.load(fis);
 
@@ -71,11 +67,11 @@ public class SettingsPersistence {
 
             Settings.MARKER_MODE = Boolean.parseBoolean(properties.getProperty("markerMode", "false"));
 
-            Settings.KEEP_RECORDINGS = Boolean.parseBoolean(properties.getProperty("keepRecordings", "true"));
+            Settings.KEEP_RECORDINGS = Boolean.parseBoolean(properties.getProperty("keepRecordings", "false"));
 
             Settings.PRINT_SETTINGS = Boolean.parseBoolean(properties.getProperty("printSettings", "false"));
 
-            Settings.DARK_MODE = Boolean.parseBoolean(properties.getProperty("darkMode", "true"));
+            Settings.DARK_MODE = Boolean.parseBoolean(properties.getProperty("darkMode", "false"));
 
             Settings.OPEN_OS_RECORDING_SETTINGS = Boolean.parseBoolean(properties.getProperty("openOSRecordingSettings", "false"));
 
@@ -84,11 +80,6 @@ public class SettingsPersistence {
             Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = Boolean.parseBoolean(properties.getProperty("saveToCustomDir", "false"));
 
             Settings.EASTER_EGG = Boolean.parseBoolean(properties.getProperty("easterEgg", "false"));
-
-            // Audio device and format settings
-            Settings.SELECTED_INPUT_DEVICE = properties.getProperty("selectedInputDevice", null);
-            Settings.SELECTED_OUTPUT_DEVICE = properties.getProperty("selectedOutputDevice", null);
-            Settings.SELECTED_AUDIO_FORMAT = properties.getProperty("selectedAudioFormat", null);
 
             log.info("Settings loaded successfully.");
 

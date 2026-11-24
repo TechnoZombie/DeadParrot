@@ -1,7 +1,7 @@
 package tz.deadparrot;
 
 import lombok.extern.slf4j.Slf4j;
-import tz.deadparrot.utils.AudioDeviceManager;
+import tz.deadparrot.utils.AudioLevelAnalyzer;
 
 import javax.sound.sampled.*;
 import java.io.ByteArrayOutputStream;
@@ -13,43 +13,30 @@ public class Listener extends Thread {
     private volatile boolean running = true;
     private TargetDataLine line = null;
     private boolean keepAlive = true;
-    private final AudioFormat audioFormat;
-    private final AudioDeviceManager.AudioDevice inputDevice;
+    private final AudioInputProvider audioInputProvider;
 
     public Listener(AudioRecorder recorder) {
-        this(recorder, null, null);
+        this(recorder, AudioInputProvider.SYSTEM);
     }
 
-    public Listener(AudioRecorder recorder, AudioDeviceManager.AudioDevice inputDevice, AudioFormat audioFormat) {
+    Listener(AudioRecorder recorder, AudioInputProvider audioInputProvider) {
         this.recorder = recorder;
-        this.inputDevice = inputDevice;
-        this.audioFormat = audioFormat != null ? audioFormat : Settings.DEFAULT_AUDIO_FORMAT;
+        this.audioInputProvider = audioInputProvider;
     }
 
     @Override
     public void run() {
+        AudioFormat format = Settings.AUDIO_FORMAT;
         while (keepAlive) {
             try {
-                DataLine.Info info = new DataLine.Info(TargetDataLine.class, audioFormat);
-                if (!AudioSystem.isLineSupported(info)) {
+                DataLine.Info info = new DataLine.Info(TargetDataLine.class, format);
+                if (!audioInputProvider.isLineSupported(info)) {
                     log.error(Constants.LINE_NOT_SUPPORTED);
                     return;
                 }
 
-                // Use selected input device if available
-                if (inputDevice != null && inputDevice.getMixerInfo() != null) {
-                    try {
-                        Mixer mixer = AudioSystem.getMixer(inputDevice.getMixerInfo());
-                        line = (TargetDataLine) mixer.getLine(info);
-                    } catch (Exception e) {
-                        log.warn("Failed to use selected input device for listener, falling back to default: " + e.getMessage());
-                        line = (TargetDataLine) AudioSystem.getLine(info);
-                    }
-                } else {
-                    line = (TargetDataLine) AudioSystem.getLine(info);
-                }
-
-                line.open(audioFormat);
+                line = audioInputProvider.getLine(info);
+                line.open(format);
                 line.start();
 
                 log.info(Constants.LISTENING);
@@ -60,7 +47,8 @@ public class Listener extends Thread {
                 while (running) {
                     int bytesRead = line.read(buffer, 0, buffer.length);
                     if (bytesRead > 0) {
-                        if (detectSound(buffer, bytesRead)) {
+                        if (AudioLevelAnalyzer.detectSound(
+                                buffer, bytesRead, Settings.SOUND_DETECTION_SENSITIVITY)) {
                             log.info(Constants.SOUND_DETECTED);
                             line.stop();
                             line.close();
@@ -79,33 +67,6 @@ public class Listener extends Thread {
                 }
             }
         }
-    }
-
-    private boolean detectSound(byte[] audioData, int length) {
-        // Handle different sample sizes
-        if (audioFormat.getSampleSizeInBits() == 16) {
-            // 16-bit audio
-            for (int i = 0; i < length - 1; i += 2) {
-                int sample;
-                if (audioFormat.isBigEndian()) {
-                    sample = (audioData[i] << 8) | (audioData[i + 1] & 0xff);
-                } else {
-                    sample = (audioData[i + 1] << 8) | (audioData[i] & 0xff);
-                }
-                if (Math.abs(sample) > Settings.SOUND_DETECTION_SENSITIVITY) {
-                    return true;
-                }
-            }
-        } else if (audioFormat.getSampleSizeInBits() == 8) {
-            // 8-bit audio
-            for (int i = 0; i < length; i++) {
-                int sample = audioData[i] & 0xff;
-                if (Math.abs(sample - 128) > Settings.SOUND_DETECTION_SENSITIVITY) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     public void shutdown() {
