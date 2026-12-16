@@ -34,6 +34,8 @@ public class SettingsPersistence {
         properties.setProperty("saveToCustomDir", String.valueOf(Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR));
 
         properties.setProperty("easterEgg", String.valueOf(Settings.EASTER_EGG));
+        properties.setProperty("webBindAddress", Settings.WEB_BIND_ADDRESS);
+        properties.setProperty("webPort", String.valueOf(Settings.WEB_PORT));
 
         // Audio device and format settings
         if (Settings.SELECTED_INPUT_DEVICE != null) {
@@ -84,6 +86,13 @@ public class SettingsPersistence {
             Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = Boolean.parseBoolean(properties.getProperty("saveToCustomDir", "false"));
 
             Settings.EASTER_EGG = Boolean.parseBoolean(properties.getProperty("easterEgg", "false"));
+            Settings.WEB_BIND_ADDRESS = properties.getProperty("webBindAddress", Settings.WEB_BIND_ADDRESS);
+            try {
+                Settings.WEB_PORT = Integer.parseInt(properties.getProperty("webPort",
+                        String.valueOf(Settings.WEB_PORT)));
+            } catch (NumberFormatException e) {
+                log.warn("Invalid webPort in settings; using default port {}.", Settings.WEB_PORT);
+            }
 
             // Audio device and format settings
             Settings.SELECTED_INPUT_DEVICE = properties.getProperty("selectedInputDevice", null);

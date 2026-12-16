@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class AudioRecorder {
-    private AudioFormat selectedAudioFormat;
+    private final AudioFormat selectedAudioFormat;
     DataLine.Info dataInfo;
     TargetDataLine recorderLine;
     AudioInputStream recordingStream;
@@ -19,6 +19,8 @@ public class AudioRecorder {
     File outputFile;
     Thread audioRecorderThread;
     WaveWriterUtil waveWriterUtil = new WaveWriterUtil();
+    private volatile AtomicBoolean activeRecording;
+    private volatile boolean shuttingDown;
 
     public AudioRecorder() throws LineUnavailableException {
         this(null, null);
@@ -74,6 +76,9 @@ public class AudioRecorder {
     }
 
     public void record() throws LineUnavailableException {
+        if (shuttingDown) {
+            return;
+        }
         outputFile = FileUtils.generateOutputFile();
         recorderLine.open();
         recorderLine.start();
@@ -81,15 +86,14 @@ public class AudioRecorder {
         // Flags for controlling recording
         AtomicBoolean recordingActive = new AtomicBoolean(true);
         AtomicBoolean silenceDetected = new AtomicBoolean(false);
+        activeRecording = recordingActive;
 
         audioRecorderThread = new Thread(() -> {
             try {
-                recordWithMonitoring(recordingStream, outputFile,
-                        Settings.SILENCE_THRESHOLD, Settings.SILENCE_DURATION_MS,
-                        silenceDetected, recordingActive);
+                recordWithMonitoring(recordingStream, outputFile, silenceDetected, recordingActive);
             } catch (IOException e) {
                 log.error(Constants.RECORDING_FAILED, e);
-                throw new RuntimeException(e);
+                recordingActive.set(false);
             }
         });
 
@@ -123,14 +127,14 @@ public class AudioRecorder {
         stop();
 
         // Play only if SPY_MODE is inactive
-        if (!Settings.SPY_MODE) {
+        if (!shuttingDown && !Settings.SPY_MODE) {
             audioPlayer.playLeadingPing();
             audioPlayer.play(outputFile);
         }
+        activeRecording = null;
     }
 
     private void recordWithMonitoring(AudioInputStream audioStream, File outputFile,
-                                      int silenceThreshold, int silenceDurationMs,
                                       AtomicBoolean silenceDetected, AtomicBoolean recordingActive)
             throws IOException {
 
@@ -156,9 +160,9 @@ public class AudioRecorder {
                 // Monitor audio level
                 double audioLevel = calculateAudioLevel(buffer, bytesRead, format);
 
-                if (audioLevel > silenceThreshold) {
+                if (audioLevel > Settings.SILENCE_THRESHOLD) {
                     lastSoundTime = System.currentTimeMillis();
-                } else if (System.currentTimeMillis() - lastSoundTime >= silenceDurationMs) {
+                } else if (System.currentTimeMillis() - lastSoundTime >= Settings.SILENCE_DURATION_MS) {
                     silenceDetected.set(true);
                     break;
                 }
@@ -201,11 +205,17 @@ public class AudioRecorder {
 
 
     public void stop() {
-        recorderLine.stop();
-        recorderLine.close();
+        AtomicBoolean recording = activeRecording;
+        if (recording != null) {
+            recording.set(false);
+        }
+        if (recorderLine != null && recorderLine.isOpen()) {
+            recorderLine.stop();
+            recorderLine.close();
+        }
 
         try {
-            if (this.audioRecorderThread != null) {
+            if (this.audioRecorderThread != null && audioRecorderThread != Thread.currentThread()) {
                 audioRecorderThread.join(); // ensure the file is fully written
                 log.info(Constants.RECORDING_FINISHED);
             }
@@ -216,15 +226,37 @@ public class AudioRecorder {
     }
 
     public void shutdown() {
+        shuttingDown = true;
+        AtomicBoolean recording = activeRecording;
+        if (recording != null) {
+            recording.set(false);
+        }
         if (recorderLine != null && recorderLine.isOpen()) {
             recorderLine.close();
         }
+        if (recordingStream != null) {
+            try {
+                recordingStream.close();
+            } catch (IOException e) {
+                log.debug("Error closing recording stream", e);
+            }
+        }
+        try {
+            if (audioRecorderThread != null && audioRecorderThread != Thread.currentThread()) {
+                audioRecorderThread.join();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        audioPlayer.shutdown();
         delete();
     }
 
     public void delete() {
         if (outputFile != null && outputFile.exists() && !Settings.KEEP_RECORDINGS) {
-            outputFile.delete();
+            if (!outputFile.delete()) {
+                log.warn("Failed to delete temporary recording: {}", outputFile);
+            }
         }
     }
 }

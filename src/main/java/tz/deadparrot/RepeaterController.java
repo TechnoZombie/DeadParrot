@@ -1,0 +1,232 @@
+package tz.deadparrot;
+
+import lombok.extern.slf4j.Slf4j;
+import tz.deadparrot.utils.AudioDeviceManager;
+import tz.deadparrot.utils.AudioFormatProbe;
+import tz.deadparrot.utils.SettingsPersistence;
+import tz.deadparrot.utils.SoundSettingsOpener;
+import tz.deadparrot.utils.SystemUtils;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+@Slf4j
+public final class RepeaterController {
+    public enum State {
+        STOPPED, STARTING, RUNNING, STOPPING, FAILED
+    }
+
+    private State state = State.STOPPED;
+    private Processor processor;
+    private String lastError;
+
+    public synchronized boolean start() {
+        if (state == State.STARTING || state == State.RUNNING || state == State.STOPPING) {
+            return false;
+        }
+
+        Processor nextProcessor = new Processor();
+        processor = nextProcessor;
+        lastError = null;
+        state = State.STARTING;
+
+        Thread startup = new Thread(() -> {
+            try {
+                nextProcessor.init();
+                synchronized (RepeaterController.this) {
+                    if (processor == nextProcessor && state == State.STARTING) {
+                        state = State.RUNNING;
+                        RepeaterController.this.notifyAll();
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Failed to start repeater", e);
+                nextProcessor.shutdown();
+                synchronized (RepeaterController.this) {
+                    if (processor == nextProcessor && state != State.STOPPING) {
+                        lastError = Objects.toString(e.getMessage(), e.getClass().getSimpleName());
+                        state = State.FAILED;
+                        RepeaterController.this.notifyAll();
+                    }
+                }
+            }
+        }, "DeadParrot-Processor");
+        startup.setDaemon(false);
+        startup.start();
+        return true;
+    }
+
+    public synchronized void configureAudioDevices(String inputDeviceName, String outputDeviceName) {
+        if (state == State.STARTING || state == State.RUNNING || state == State.STOPPING) {
+            throw new IllegalStateException("Stop the repeater before changing audio devices.");
+        }
+        String audioFormat = Settings.SELECTED_AUDIO_FORMAT;
+        if (audioFormat != null && !getSupportedAudioFormats(inputDeviceName).contains(audioFormat)) {
+            audioFormat = null;
+        }
+        configureAudioDevices(inputDeviceName, outputDeviceName, audioFormat);
+    }
+
+    public synchronized void configureAudioDevices(
+            String inputDeviceName, String outputDeviceName, String audioFormat) {
+        if (state == State.STARTING || state == State.RUNNING || state == State.STOPPING) {
+            throw new IllegalStateException("Stop the repeater before changing audio devices.");
+        }
+        String normalizedInput = normalizeDeviceName(inputDeviceName);
+        String normalizedOutput = normalizeDeviceName(outputDeviceName);
+        List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
+        validateDevice(normalizedInput, inputDevices);
+        validateDevice(outputDeviceName, AudioDeviceManager.getOutputDevices());
+        String normalizedFormat = validateAudioFormat(normalizedInput, audioFormat, inputDevices);
+
+        Settings.SELECTED_INPUT_DEVICE = normalizedInput;
+        Settings.SELECTED_OUTPUT_DEVICE = normalizedOutput;
+        Settings.SELECTED_AUDIO_FORMAT = normalizedFormat;
+        SettingsPersistence.saveSettings();
+    }
+
+    public synchronized List<String> getSupportedAudioFormats(String inputDeviceName) {
+        String normalizedName = normalizeDeviceName(inputDeviceName);
+        if (normalizedName == null) {
+            return List.of("Default Format");
+        }
+
+        List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
+        validateDevice(normalizedName, inputDevices);
+        AudioDeviceManager.AudioDevice device =
+                AudioDeviceManager.findDeviceByName(normalizedName, inputDevices);
+        List<String> formats = AudioDeviceManager.getSupportedFormatsForInputDevice(device).stream()
+                .map(AudioDeviceManager::formatToString)
+                .toList();
+        return formats.isEmpty() ? List.of("Default Format") : formats;
+    }
+
+    private String validateAudioFormat(
+            String inputDeviceName, String audioFormat, List<AudioDeviceManager.AudioDevice> inputDevices) {
+        String normalizedFormat = normalizeDeviceName(audioFormat);
+        if (normalizedFormat == null || "Default Format".equals(normalizedFormat)) {
+            return null;
+        }
+        if (inputDeviceName == null) {
+            throw new IllegalArgumentException("Select an input device before choosing an audio format.");
+        }
+
+        AudioDeviceManager.AudioDevice device =
+                AudioDeviceManager.findDeviceByName(inputDeviceName, inputDevices);
+        boolean supported = AudioDeviceManager.getSupportedFormatsForInputDevice(device).stream()
+                .map(AudioDeviceManager::formatToString)
+                .anyMatch(normalizedFormat::equals);
+        if (!supported) {
+            throw new IllegalArgumentException("The selected audio format is not supported by the input device.");
+        }
+        return normalizedFormat;
+    }
+
+    private void validateDevice(String deviceName, java.util.List<AudioDeviceManager.AudioDevice> devices) {
+        String normalizedName = normalizeDeviceName(deviceName);
+        if (normalizedName != null
+                && AudioDeviceManager.findDeviceByName(normalizedName, devices) == null) {
+            throw new IllegalArgumentException("The selected audio device is not available: " + normalizedName);
+        }
+    }
+
+    private String normalizeDeviceName(String deviceName) {
+        return deviceName == null || deviceName.isBlank() ? null : deviceName;
+    }
+
+    public synchronized void configureWebSettings(Map<String, String> values) {
+        Set<String> allowedKeys = Set.of(
+                "spyMode", "markerMode", "keepRecordings", "printSettings",
+                "openOSRecordingSettings", "easterEgg", "darkMode");
+        if (values.isEmpty() || !allowedKeys.containsAll(values.keySet())) {
+            throw new IllegalArgumentException("Unsupported or missing setting.");
+        }
+
+        for (String value : values.values()) {
+            if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+                throw new IllegalArgumentException("Settings must be true or false.");
+            }
+        }
+
+        values.forEach((key, value) -> applyWebSetting(key, Boolean.parseBoolean(value)));
+        if (Settings.SPY_MODE) {
+            Settings.MARKER_MODE = false;
+            Settings.KEEP_RECORDINGS = true;
+        } else if (Settings.MARKER_MODE) {
+            Settings.SPY_MODE = false;
+        }
+        SettingsPersistence.saveSettings();
+    }
+
+    private void applyWebSetting(String key, boolean value) {
+        switch (key) {
+            case "spyMode" -> Settings.SPY_MODE = value;
+            case "markerMode" -> Settings.MARKER_MODE = value;
+            case "keepRecordings" -> Settings.KEEP_RECORDINGS = value;
+            case "printSettings" -> Settings.PRINT_SETTINGS = value;
+            case "openOSRecordingSettings" -> Settings.OPEN_OS_RECORDING_SETTINGS = value;
+            case "easterEgg" -> Settings.EASTER_EGG = value;
+            case "darkMode" -> Settings.DARK_MODE = value;
+            default -> throw new IllegalArgumentException("Unsupported setting: " + key);
+        }
+    }
+
+    public boolean runAudioProbe() {
+        synchronized (this) {
+            if (isActive()) {
+                return false;
+            }
+        }
+        Thread probeThread = new Thread(AudioFormatProbe::probeAudioFormats, "DeadParrot-AudioProbe");
+        probeThread.setDaemon(true);
+        probeThread.start();
+        return true;
+    }
+
+    public void openHostPlaybackSettings() {
+        SystemUtils.detectOSandSetPaths(false);
+        SoundSettingsOpener.openPlaybackSettings();
+    }
+
+    public void openHostRecordingSettings() {
+        SystemUtils.detectOSandSetPaths(false);
+        SoundSettingsOpener.openRecordingSettings();
+    }
+
+    public void stop() {
+        Processor current;
+        synchronized (this) {
+            if (state == State.STOPPED || state == State.STOPPING) {
+                return;
+            }
+            state = State.STOPPING;
+            current = processor;
+        }
+
+        if (current != null) {
+            current.shutdown();
+        }
+
+        synchronized (this) {
+            if (processor == current) {
+                state = State.STOPPED;
+                processor = null;
+                notifyAll();
+            }
+        }
+    }
+
+    public synchronized State getState() {
+        return state;
+    }
+
+    public synchronized String getLastError() {
+        return lastError;
+    }
+
+    public synchronized boolean isActive() {
+        return state == State.STARTING || state == State.RUNNING || state == State.STOPPING;
+    }
+}

@@ -12,18 +12,25 @@ import tz.deadparrot.utils.AudioDeviceManager;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.LineUnavailableException;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 public class Processor {
     private AudioRecorder audioRecorder;
     private Listener listener;
+    private AudioMarker audioMarker;
+    private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
 
-    public void init() {
+    public synchronized void init() {
+        if (shutdownRequested.get()) {
+            return;
+        }
 
         SystemUtils.detectOSandSetPaths(true);
         applySettings();
-        initializeComponents();
-        setupShutdownHook();
+        if (!Settings.MARKER_MODE) {
+            initializeComponents();
+        }
 
         try {
             new AudioResourcesPreloader().copyMarkerToTemp();
@@ -41,7 +48,8 @@ public class Processor {
         }
 
         if (Settings.MARKER_MODE) {
-            new AudioMarker().runMarkerMode(this);
+            audioMarker = new AudioMarker();
+            audioMarker.runMarkerMode();
         } else if (!Settings.SPY_MODE && !Settings.MARKER_MODE) {
             log.info(Constants.RUNNING_IN_STANDARD_MODE);
         }
@@ -109,18 +117,17 @@ public class Processor {
     }
 
 
-    private void setupShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown));
-    }
-
-    void shutdown() {
+    synchronized void shutdown() {
+        shutdownRequested.set(true);
         log.info(Constants.SHUTTING_DOWN);
-        if (audioRecorder != null) {
-            audioRecorder.shutdown();
-        }
-
         if (listener != null) {
             listener.shutdown();
+        }
+        if (audioMarker != null) {
+            audioMarker.shutdown();
+        }
+        if (audioRecorder != null) {
+            audioRecorder.shutdown();
         }
 
         logShutdownMessage();

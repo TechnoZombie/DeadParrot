@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import tz.deadparrot.utils.AudioDeviceManager;
 
 import javax.sound.sampled.*;
-import java.io.ByteArrayOutputStream;
 
 @Slf4j
 public class Listener extends Thread {
@@ -55,8 +54,6 @@ public class Listener extends Thread {
                 log.info(Constants.LISTENING);
 
                 byte[] buffer = new byte[4096];
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-
                 while (running) {
                     int bytesRead = line.read(buffer, 0, buffer.length);
                     if (bytesRead > 0) {
@@ -73,7 +70,7 @@ public class Listener extends Thread {
             } catch (LineUnavailableException e) {
                 log.error(Constants.LINE_UNAVAILABLE, e);
             } finally {
-                if (line != null) {
+                if (line != null && line.isOpen()) {
                     line.stop();
                     line.close();
                 }
@@ -88,10 +85,11 @@ public class Listener extends Thread {
             for (int i = 0; i < length - 1; i += 2) {
                 int sample;
                 if (audioFormat.isBigEndian()) {
-                    sample = (audioData[i] << 8) | (audioData[i + 1] & 0xff);
+                    sample = ((audioData[i] & 0xff) << 8) | (audioData[i + 1] & 0xff);
                 } else {
-                    sample = (audioData[i + 1] << 8) | (audioData[i] & 0xff);
+                    sample = ((audioData[i + 1] & 0xff) << 8) | (audioData[i] & 0xff);
                 }
+                sample = (short) sample;
                 if (Math.abs(sample) > Settings.SOUND_DETECTION_SENSITIVITY) {
                     return true;
                 }
@@ -99,8 +97,10 @@ public class Listener extends Thread {
         } else if (audioFormat.getSampleSizeInBits() == 8) {
             // 8-bit audio
             for (int i = 0; i < length; i++) {
-                int sample = audioData[i] & 0xff;
-                if (Math.abs(sample - 128) > Settings.SOUND_DETECTION_SENSITIVITY) {
+                int sample = (audioFormat.getEncoding() == AudioFormat.Encoding.PCM_UNSIGNED)
+                        ? (audioData[i] & 0xff) - 128
+                        : audioData[i];
+                if (Math.abs(sample) > Settings.SOUND_DETECTION_SENSITIVITY) {
                     return true;
                 }
             }

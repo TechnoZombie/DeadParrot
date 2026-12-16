@@ -9,11 +9,12 @@ import java.io.*;
 
 @Slf4j
 public class AudioPlayer {
-    private File filePath;
     private File leadingPing;
     private File markerFile;
     private Thread audioPlayerThread;
-    private AudioDeviceManager.AudioDevice outputDevice;
+    private final AudioDeviceManager.AudioDevice outputDevice;
+    private volatile SourceDataLine activeLine;
+    private volatile boolean shuttingDown;
 
 
     public AudioPlayer() {
@@ -39,67 +40,92 @@ public class AudioPlayer {
     }
 
     public void play(File fileToPlay) {
+        if (shuttingDown || fileToPlay == null) {
+            return;
+        }
         audioPlayerThread = new Thread(() -> {
+            SourceDataLine line = null;
+            AudioInputStream audioInput = null;
             try {
-                this.filePath = fileToPlay;
+                if (shuttingDown) {
+                    return;
+                }
+                File filePath = fileToPlay;
 
                 if (filePath.exists()) {
-                    AudioInputStream audioInput = AudioSystem.getAudioInputStream(filePath);
-                    Clip clip = AudioSystem.getClip();
-
+                    audioInput = AudioSystem.getAudioInputStream(filePath);
+                    AudioFormat format = audioInput.getFormat();
+                    DataLine.Info lineInfo = new DataLine.Info(SourceDataLine.class, format);
                     if (outputDevice != null) {
                         try {
                             Mixer mixer = AudioSystem.getMixer(outputDevice.getMixerInfo());
-                            clip = (Clip) mixer.getLine(new DataLine.Info(Clip.class, null));
-                            log.info("Using selected output device: " + outputDevice.getName());
-                        } catch (Exception e) {
-                            log.warn("Failed to use selected output device, falling back to default: " + e.getMessage());
-                            clip = AudioSystem.getClip();
+                            line = (SourceDataLine) mixer.getLine(lineInfo);
+                            log.info("Using selected output device: {}", outputDevice.getName());
+                        } catch (LineUnavailableException | IllegalArgumentException e) {
+                            log.warn("Failed to open selected output device {}; falling back to system default.",
+                                    outputDevice.getName(), e);
+                            line = AudioSystem.getSourceDataLine(format);
+                            log.info("Using system default audio output device.");
                         }
                     } else {
-                        clip = AudioSystem.getClip();
+                        line = AudioSystem.getSourceDataLine(format);
+                        log.info("Using system default audio output device.");
                     }
 
-                    clip.open(audioInput);
-
-                    Object playbackCompletedLock = new Object();
-
-                    clip.addLineListener(event -> {
-                        if (event.getType() == LineEvent.Type.STOP) {
-                            synchronized (playbackCompletedLock) {
-                                playbackCompletedLock.notify();
-                            }
-                        }
-                    });
-
-                    clip.start();
+                    activeLine = line;
+                    if (shuttingDown) {
+                        return;
+                    }
+                    line.open(format);
+                    if (shuttingDown) {
+                        return;
+                    }
+                    line.start();
 
                     // Log info based on what file is playing
                     if (fileToPlay == leadingPing) {
                         log.info(Constants.PLAYING_LEADING_PING);
-                    } else if (fileToPlay.equals(markerFile)) {
-                        // Do nothing
-                    } else {
+                    } else if (!fileToPlay.equals(markerFile)) {
                         // Optional: handle other files if needed
                         log.info(Constants.PLAYBACK_STARTED);
                     }
 
-                    synchronized (playbackCompletedLock) {
-                        playbackCompletedLock.wait();
+                    byte[] buffer = new byte[4096];
+                    int bytesRead;
+                    while (!shuttingDown && (bytesRead = audioInput.read(buffer, 0, buffer.length)) != -1) {
+                        int offset = 0;
+                        while (!shuttingDown && offset < bytesRead) {
+                            offset += line.write(buffer, offset, bytesRead - offset);
+                        }
+                    }
+                    if (!shuttingDown) {
+                        line.drain();
                     }
 
-                    clip.close();
-                    audioInput.close();
-
                     // Only display info is file being played is recording
-                    if (!fileToPlay.equals(leadingPing) && !fileToPlay.equals(markerFile)) {
+                    if (!shuttingDown && !fileToPlay.equals(leadingPing) && !fileToPlay.equals(markerFile)) {
                         log.info(Constants.PLAYBACK_FINISHED);
                     }
                 } else {
                     log.error(Constants.FILE_DOESNT_EXIST);
                 }
             } catch (Exception e) {
-                log.error(Constants.ERROR_DURING_PLAYBACK, e);
+                if (!shuttingDown) {
+                    log.error(Constants.ERROR_DURING_PLAYBACK, e);
+                }
+            } finally {
+                activeLine = null;
+                if (line != null && line.isOpen()) {
+                    line.stop();
+                    line.close();
+                }
+                if (audioInput != null) {
+                    try {
+                        audioInput.close();
+                    } catch (IOException e) {
+                        log.debug("Error closing playback stream", e);
+                    }
+                }
             }
         });
 
@@ -118,6 +144,7 @@ public class AudioPlayer {
                 log.info("Waiting for audio playback to finish before deleting marker.");
                 audioPlayerThread.join();  // Wait until file is no longer in use
             }
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -127,6 +154,28 @@ public class AudioPlayer {
                 log.info("Marker file deleted successfully.");
             } else {
                 log.warn("Failed to delete marker file.");
+            }
+        }
+    }
+
+    public void shutdown() {
+        shuttingDown = true;
+        SourceDataLine line = activeLine;
+        if (line != null) {
+            if (line.isRunning()) {
+                line.stop();
+            }
+            if (line.isOpen()) {
+                line.close();
+            }
+        }
+        Thread playerThread = audioPlayerThread;
+        if (playerThread != null && playerThread != Thread.currentThread()) {
+            playerThread.interrupt();
+            try {
+                playerThread.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }
     }

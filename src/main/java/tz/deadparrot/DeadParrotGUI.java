@@ -58,17 +58,25 @@ public class DeadParrotGUI extends JFrame {
 
     // Runtime state
     private boolean isRunning = false;
-    private Processor processor;
-    private Thread processorThread;
+    private final RepeaterController controller;
+    private Timer controllerUiTimer;
+    private RepeaterController.State displayedControllerState = RepeaterController.State.STOPPED;
     private GuiLogAppender guiLogAppender;
 
     public DeadParrotGUI() {
+        this(new RepeaterController());
+    }
+
+    public DeadParrotGUI(RepeaterController controller) {
+        this.controller = controller;
         SettingsPersistence.loadSettings();
         SystemUtils.detectOSandSetPaths(false);
         setupLookAndFeel();
         initializeGUI();
         setupLogAppender();
         loadCurrentSettings();
+        controllerUiTimer = new Timer(500, event -> refreshControllerUi());
+        controllerUiTimer.start();
     }
 
     private void setupLookAndFeel() {
@@ -108,7 +116,10 @@ public class DeadParrotGUI extends JFrame {
 
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
-        setIconImage(new ImageIcon(getClass().getResource("/img/DeadParrotSmall.png")).getImage());
+        java.net.URL iconUrl = getClass().getResource("/img/DeadParrotSmall.png");
+        if (iconUrl != null) {
+            setIconImage(new ImageIcon(iconUrl).getImage());
+        }
 
         // Add menu bar
         setJMenuBar(createMenuBar());
@@ -679,32 +690,13 @@ public class DeadParrotGUI extends JFrame {
         updateSettings();
 
         try {
-            processor = new Processor();
-            processorThread = new Thread(() -> {
-                try {
-                    processor.init();
-                } catch (Exception ex) {
-                    SwingUtilities.invokeLater(() -> {
-                        logToConsole(GUILabels.LOG_ERROR_STARTING_REPEATER + ex.getMessage());
-                        log.error(GUILabels.LOG_ERROR_STARTING_REPEATER, ex);
-                        stopRepeater(); // this sets isRunning = false and resets the UI
-                    });
-                }
-            });
-
-            isRunning = true;
-            //startButton.setEnabled(false);
-            startButton.setForeground(Color.GREEN);
-            //stopButton.setEnabled(true);
-            stopButton.setForeground(null);
-            statusLabel.setText(GUILabels.STATUS_RUNNING);
-            recordingStatusLabel.setText(GUILabels.STATUS_RECORDING_ACTIVE);
-            listenerStatusLabel.setText(GUILabels.STATUS_LISTENER_ACTIVE);
-
-            processorThread.start();
+            if (!controller.start()) {
+                logToConsole("Repeater is already starting or running.");
+                return;
+            }
+            refreshControllerUi();
 
         } catch (Exception ex) {
-            isRunning = false;
             logToConsole(GUILabels.LOG_FAILED_TO_START_REPEATER + ex.getMessage());
             log.error(GUILabels.LOG_FAILED_TO_START_REPEATER, ex);
         }
@@ -712,27 +704,31 @@ public class DeadParrotGUI extends JFrame {
 
     private void stopRepeater() {
         try {
-            if (processor != null) {
-                processor.shutdown();
-            }
-
-            if (processorThread != null && processorThread.isAlive()) {
-                processorThread.interrupt();
-            }
-
-            isRunning = false;
-           // startButton.setEnabled(true);
-            startButton.setForeground(null);
-            //stopButton.setEnabled(false);
-            stopButton.setForeground(stopButtonColor);
-            statusLabel.setText(GUILabels.STATUS_STOPPED);
-            recordingStatusLabel.setText(GUILabels.STATUS_RECORDING_IDLE);
-            listenerStatusLabel.setText(GUILabels.STATUS_LISTENER_IDLE);
+            controller.stop();
+            refreshControllerUi();
 
         } catch (Exception ex) {
             logToConsole(GUILabels.LOG_ERROR_STOPPING_REPEATER + ex.getMessage());
             log.error(GUILabels.LOG_ERROR_STOPPING_REPEATER, ex);
         }
+    }
+
+    private void refreshControllerUi() {
+        RepeaterController.State state = controller.getState();
+        isRunning = controller.isActive();
+        statusLabel.setText("Status: " + state);
+        startButton.setForeground(isRunning ? Color.GREEN : null);
+        stopButton.setForeground(isRunning ? null : stopButtonColor);
+        recordingStatusLabel.setText(isRunning
+                ? GUILabels.STATUS_RECORDING_ACTIVE : GUILabels.STATUS_RECORDING_IDLE);
+        listenerStatusLabel.setText(isRunning
+                ? GUILabels.STATUS_LISTENER_ACTIVE : GUILabels.STATUS_LISTENER_IDLE);
+        if (state == RepeaterController.State.FAILED
+                && displayedControllerState != RepeaterController.State.FAILED
+                && controller.getLastError() != null) {
+            logToConsole(GUILabels.LOG_ERROR_STARTING_REPEATER + controller.getLastError());
+        }
+        displayedControllerState = state;
     }
 
     private void handleExit() {
@@ -815,6 +811,9 @@ public class DeadParrotGUI extends JFrame {
     }
 
     private void cleanup() {
+        if (controllerUiTimer != null) {
+            controllerUiTimer.stop();
+        }
         if (guiLogAppender != null) {
             Logger rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
             rootLogger.detachAppender(guiLogAppender);

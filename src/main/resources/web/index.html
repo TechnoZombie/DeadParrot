@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>DeadParrot - Ham Radio Repeater</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <img class="logo" src="/img/DeadParrotSmall.png" alt="">
+      <div class="brand">
+        <h1>DeadParrot <span class="version">Ham Radio Repeater v2.0</span></h1>
+        <p>Audio repeater control panel</p>
+      </div>
+      <div class="topbar-spacer"></div>
+      <div class="top-status"><span id="state-dot" class="dot"></span><span id="header-state">Connecting…</span></div>
+    </header>
+
+    <nav class="menubar" aria-label="Audio tools">
+      <button id="probe" type="button" title="Probe supported audio formats (stop the repeater first)">Run Audio Probe</button>
+      <button id="playback-settings" type="button" title="Open playback settings on the service computer">Open Playback Settings</button>
+      <button id="recording-settings" type="button" title="Open recording settings on the service computer">Open Recording Settings</button>
+    </nav>
+
+    <div class="grid">
+      <div>
+        <section class="panel">
+          <div class="panel-title"><span>Repeater Control</span><small>Audio runs on the service computer</small></div>
+          <div class="panel-body">
+            <div class="control-row">
+              <button id="start" class="primary" type="button">▶&nbsp; START</button>
+              <button id="stop" class="danger" type="button">■&nbsp; STOP</button>
+            </div>
+            <div class="status-line">
+              <span id="status-dot" class="dot"></span>
+              <strong id="status">Status: CONNECTING</strong>
+              <span id="status-description" class="status-description">Waiting for service</span>
+            </div>
+            <p id="message" class="message" role="status"></p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Options</span><small>Saved to deadparrot.settings</small></div>
+          <div class="panel-body">
+            <div class="option-grid">
+              <label class="check"><input id="spyMode" type="checkbox"> Spy Mode</label>
+              <label class="check"><input id="markerMode" type="checkbox"> Marker Mode</label>
+              <label class="check"><input id="keepRecordings" type="checkbox"> Keep Recordings</label>
+              <label class="check"><input id="printSettings" type="checkbox"> Print Settings on Start</label>
+              <label class="check"><input id="darkMode" type="checkbox"> Dark Mode</label>
+              <label class="check"><input id="openOSRecordingSettings" type="checkbox"> Open Recording Settings on Start</label>
+              <label class="check"><input id="easterEgg" type="checkbox"> Easter Egg</label>
+            </div>
+            <div class="action-row"><button id="save-options" type="button">Save Options</button></div>
+            <p id="options-message" class="message" role="status">Mode changes take effect after restarting the repeater.</p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Recording Destination</span><small>Configured on service computer</small></div>
+          <div class="panel-body">
+            <p class="helper no-top-margin">Recordings are saved using the service's configured destination. Use the desktop application to choose a custom folder or open the recordings folder.</p>
+            <div class="audio-note">Browser-connected audio is not available yet. The selected Java Sound devices belong to the computer running DeadParrot.</div>
+          </div>
+        </section>
+      </div>
+
+      <div>
+        <section class="panel">
+          <div class="panel-title"><span>Audio Device Selection</span><small>Host Java Sound</small></div>
+          <div class="panel-body">
+            <div class="device-grid">
+              <div class="field"><label for="input-device">Input Device</label><select id="input-device"><option value="">System Default</option></select></div>
+              <div class="field"><label for="output-device">Output Device</label><select id="output-device"><option value="">System Default</option></select></div>
+              <div class="field"><label for="audio-format">Audio Format</label><select id="audio-format"><option value="Default Format">Default Format</option></select></div>
+            </div>
+            <div class="action-row"><button id="save-devices" type="button">Save Audio Selection</button></div>
+            <p id="device-message" class="message" role="status">Choose an input device to see its supported formats. Stop the repeater before saving changes.</p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Audio Controls</span><small>Actions run on the service host</small></div>
+          <div class="panel-body">
+            <div class="action-row no-top-margin">
+              <button id="probe-secondary" type="button">Run Audio Probe</button>
+              <button id="playback-secondary" type="button">Playback Settings</button>
+              <button id="recording-secondary" type="button">Recording Settings</button>
+            </div>
+            <p id="tools-message" class="message" role="status"></p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Remote Authentication</span><small>Only needed for remote access</small></div>
+          <div class="panel-body">
+            <p class="helper no-top-margin">Loopback access needs no token. For a remotely bound service, enter its configured bearer token. It stays in this page's memory only.</p>
+            <div class="auth">
+              <label for="token" class="visually-hidden">Bearer access token</label>
+              <input id="token" type="password" autocomplete="off" placeholder="Access token">
+              <button id="apply-token" type="button">Apply</button>
+            </div>
+            <p id="auth-message" class="message" role="status"></p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel console-panel">
+      <div class="panel-title">
+        <span>Console Output</span>
+        <div class="console-actions">
+          <span id="console-state" class="console-state">Live log</span>
+          <button id="clear-console" type="button">Clear Console</button>
+        </div>
+      </div>
+      <pre id="console" class="console" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="footer-status">Status: CONNECTING</span>
+    <span>Recording: <span id="recording-status">Idle</span></span>
+    <span>Listener: <span id="listener-status">Idle</span></span>
+    <span class="footer-spacer"></span>
+    <span>DeadParrot</span>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

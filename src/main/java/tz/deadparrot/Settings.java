@@ -43,6 +43,14 @@ public class Settings {
      */
     public static String SELECTED_AUDIO_FORMAT = null;
 
+    /**
+     * Web control listens on loopback by default. Remote binds require a bearer
+     * token supplied through DEADPARROT_WEB_TOKEN.
+     */
+    public static String WEB_BIND_ADDRESS = "127.0.0.1";
+    public static int WEB_PORT = 8765;
+    public static final String WEB_AUTH_TOKEN = System.getenv("DEADPARROT_WEB_TOKEN");
+
     // Sound Detection Settings
     /**
      * Sensitivity threshold for sound detection.
@@ -82,7 +90,6 @@ public class Settings {
     public static final int MARKER_TIME = 50000;
     public static final String MARKER_ENABLED = "Marker is Enabled at " + MARKER_TIME + "ms interval";
     public static final boolean PLAY_MARKER = false;
-    public static final int PLAY_MARKER_FREQUENCY = 5000;
 
     // Recording Behavior Settings
     /**
