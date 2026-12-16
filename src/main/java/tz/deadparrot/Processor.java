@@ -50,7 +50,7 @@ public class Processor {
         if (Settings.MARKER_MODE) {
             audioMarker = new AudioMarker();
             audioMarker.runMarkerMode();
-        } else if (!Settings.SPY_MODE && !Settings.MARKER_MODE) {
+        } else if (!Settings.SPY_MODE) {
             log.info(Constants.RUNNING_IN_STANDARD_MODE);
         }
 

@@ -151,11 +151,10 @@ public final class RepeaterController {
         }
 
         values.forEach((key, value) -> applyWebSetting(key, Boolean.parseBoolean(value)));
+
         if (Settings.SPY_MODE) {
             Settings.MARKER_MODE = false;
             Settings.KEEP_RECORDINGS = true;
-        } else if (Settings.MARKER_MODE) {
-            Settings.SPY_MODE = false;
         }
         SettingsPersistence.saveSettings();
     }

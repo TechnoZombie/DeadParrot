@@ -75,7 +75,7 @@ public class DeadParrotGUI extends JFrame {
         initializeGUI();
         setupLogAppender();
         loadCurrentSettings();
-        controllerUiTimer = new Timer(500, event -> refreshControllerUi());
+        controllerUiTimer = new Timer(500, _ -> refreshControllerUi());
         controllerUiTimer.start();
     }
 
