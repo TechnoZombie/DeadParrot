@@ -1,6 +1,8 @@
 let bearerToken = "";
 let settings = {};
 let audioFormatRequest = 0;
+const messageStates = new WeakMap();
+const SUCCESS_MESSAGE_DURATION_MS = 4000;
 const optionIds = ["spyMode", "markerMode", "keepRecordings", "printSettings",
   "openOSRecordingSettings", "easterEgg", "darkMode"];
 
@@ -122,10 +124,26 @@ async function refreshLogs() {
   } catch (error) { document.querySelector("#console-state").textContent = error.message; }
 }
 
-function setMessage(selector, message, error = false) {
+function setMessage(selector, message, error = false, durationMs = 0) {
   const element = document.querySelector(selector);
+  let state = messageStates.get(element);
+  if (!state) {
+    state = { defaultText: element.textContent, timeout: null };
+    messageStates.set(element, state);
+  }
+  if (state.timeout !== null) {
+    clearTimeout(state.timeout);
+    state.timeout = null;
+  }
   element.textContent = message;
   element.classList.toggle("warning", error);
+  if (durationMs > 0) {
+    state.timeout = window.setTimeout(() => {
+      element.textContent = state.defaultText;
+      element.classList.remove("warning");
+      state.timeout = null;
+    }, durationMs);
+  }
 }
 
 async function runAction(path, messageTarget, successMessage) {
@@ -152,7 +170,8 @@ document.querySelector("#save-devices").addEventListener("click", async () => {
   });
   try {
     await request("api/audio-devices", "POST", form.toString(), "application/x-www-form-urlencoded");
-    setMessage("#device-message", "Audio selection saved. Start the repeater to apply it.");
+    setMessage("#device-message", "Audio selection saved. Start the repeater to apply it.",
+      false, SUCCESS_MESSAGE_DURATION_MS);
   } catch (error) { setMessage("#device-message", error.message, true); }
 });
 
@@ -166,7 +185,8 @@ document.querySelector("#save-options").addEventListener("click", async () => {
   try {
     await request("api/settings", "POST", form.toString(), "application/x-www-form-urlencoded");
     await refreshSettings();
-    setMessage("#options-message", "Options saved. Mode changes take effect after restarting the repeater.");
+    setMessage("#options-message", "Options saved. Mode changes take effect after restarting the repeater.",
+      false, SUCCESS_MESSAGE_DURATION_MS);
     await refreshLogs();
   } catch (error) { setMessage("#options-message", error.message, true); }
 });
