@@ -153,22 +153,31 @@ public class Main {
             private final JLabel statusLabel = new JLabel("Starting DeadParrot...");
 
             private StartupWindow() {
-                JPanel content = new JPanel(new BorderLayout(0, 14));
+                JPanel content = new JPanel(new BorderLayout(16, 0));
                 content.setBorder(new EmptyBorder(22, 28, 22, 28));
 
+                java.net.URL logoUrl = Main.class.getResource("/img/DeadParrot.png");
+                if (logoUrl != null) {
+                    ImageIcon logo = new ImageIcon(logoUrl);
+                    Image scaledLogo = logo.getImage().getScaledInstance(96, 56, Image.SCALE_SMOOTH);
+                    content.add(new JLabel(new ImageIcon(scaledLogo)), BorderLayout.WEST);
+                }
+
+                JPanel startupDetails = new JPanel(new BorderLayout(0, 14));
                 JLabel titleLabel = new JLabel("DeadParrot Ham Radio Repeater");
                 titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 18f));
-                content.add(titleLabel, BorderLayout.NORTH);
+                startupDetails.add(titleLabel, BorderLayout.NORTH);
 
                 JPanel progressPanel = new JPanel(new BorderLayout(0, 8));
                 progressPanel.add(statusLabel, BorderLayout.NORTH);
                 JProgressBar progressBar = new JProgressBar();
                 progressBar.setIndeterminate(true);
                 progressPanel.add(progressBar, BorderLayout.CENTER);
-                content.add(progressPanel, BorderLayout.CENTER);
+                startupDetails.add(progressPanel, BorderLayout.CENTER);
+                content.add(startupDetails, BorderLayout.CENTER);
 
                 setContentPane(content);
-                setSize(420, 120);
+                setSize(460, 120);
                 setLocationRelativeTo(null);
             }
 
