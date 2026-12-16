@@ -58,7 +58,6 @@ public class AudioPlayer {
                         try {
                             Mixer mixer = AudioSystem.getMixer(outputDevice.getMixerInfo());
                             line = (SourceDataLine) mixer.getLine(lineInfo);
-                            log.info("Using selected output device: {}", outputDevice.getName());
                         } catch (LineUnavailableException | IllegalArgumentException e) {
                             log.warn("Failed to open selected output device {}; falling back to system default.",
                                     outputDevice.getName(), e);
