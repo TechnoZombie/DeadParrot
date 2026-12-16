@@ -39,7 +39,7 @@ public class DeadParrotGUI extends JFrame {
     private JComboBox<AudioDeviceManager.AudioDevice> outputDeviceCombo;
     private JComboBox<String> audioFormatCombo;
 
-    private Color stopButtonColor = new Color(155, 0, 20);
+    private final Color stopButtonColor = new Color(155, 0, 20);
 
     private JLabel dirOutput;
 
@@ -59,7 +59,7 @@ public class DeadParrotGUI extends JFrame {
     // Runtime state
     private boolean isRunning = false;
     private final RepeaterController controller;
-    private Timer controllerUiTimer;
+    private final Timer controllerUiTimer;
     private RepeaterController.State displayedControllerState = RepeaterController.State.STOPPED;
     private GuiLogAppender guiLogAppender;
 
@@ -539,9 +539,9 @@ public class DeadParrotGUI extends JFrame {
         panel.add(audioFormatCombo, gbc);
 
         // Load devices in background
-        new Thread(() -> {
-            SwingUtilities.invokeLater(this::loadAudioDevices);
-        }, "AudioDeviceLoader").start();
+        new Thread(
+                () -> SwingUtilities.invokeLater(this::loadAudioDevices),
+                "AudioDeviceLoader").start();
 
         return panel;
     }
@@ -819,10 +819,6 @@ public class DeadParrotGUI extends JFrame {
             rootLogger.detachAppender(guiLogAppender);
             guiLogAppender.stop();
         }
-    }
-
-    public void logMessage(String message) {
-        logToConsole(message);
     }
 
     private class GuiLogAppender extends AppenderBase<ILoggingEvent> {

@@ -1,6 +1,7 @@
 package tz.deadparrot;
 
 import lombok.extern.slf4j.Slf4j;
+import java.util.concurrent.locks.LockSupport;
 
 @Slf4j
 public class AudioMarker {
@@ -22,9 +23,8 @@ public class AudioMarker {
                 log.info(Constants.MARKER_COUNT + procCounter);
                 player.playMarker();
 
-                try {
-                    Thread.sleep(Settings.MARKER_TIME);
-                } catch (InterruptedException e) {
+                LockSupport.parkNanos(Settings.MARKER_TIME * 1_000_000L);
+                if (Thread.interrupted()) {
                     Thread.currentThread().interrupt();
                 }
             }

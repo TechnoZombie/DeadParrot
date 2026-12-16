@@ -8,10 +8,10 @@ import tz.deadparrot.utils.WaveWriterUtil;
 import javax.sound.sampled.*;
 import java.io.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 @Slf4j
 public class AudioRecorder {
-    private final AudioFormat selectedAudioFormat;
     DataLine.Info dataInfo;
     TargetDataLine recorderLine;
     AudioInputStream recordingStream;
@@ -28,11 +28,8 @@ public class AudioRecorder {
 
     public AudioRecorder(AudioDeviceManager.AudioDevice inputDevice, AudioFormat audioFormat) throws LineUnavailableException {
         // Determine which format to use
-        if (audioFormat != null) {
-            this.selectedAudioFormat = audioFormat;
-        } else {
-            this.selectedAudioFormat = Settings.DEFAULT_AUDIO_FORMAT;
-        }
+        AudioFormat selectedAudioFormat = java.util.Objects.requireNonNullElse(
+                audioFormat, Settings.DEFAULT_AUDIO_FORMAT);
 
         // Initialize audio player with selected output device
         AudioDeviceManager.AudioDevice outputDevice = null;
@@ -102,24 +99,23 @@ public class AudioRecorder {
 
         // Wait for either timeout or silence detection
         long startTime = System.currentTimeMillis();
-        try {
-            while (recordingActive.get() && !silenceDetected.get()) {
-                Thread.sleep(100); // Check every 100ms
-
-                // Check if we've exceeded max recording time
-                if (System.currentTimeMillis() - startTime >= Settings.MAX_RECORDING_TIME_MS) {
-                    log.info(Constants.MAX_TIME_REACHED);
-                    break;
-                }
+        while (recordingActive.get() && !silenceDetected.get()) {
+            LockSupport.parkNanos(100_000_000L);
+            if (Thread.interrupted()) {
+                Thread.currentThread().interrupt();
+                log.warn(Constants.RECORDING_INTERRUPTED);
+                break;
             }
 
-            if (silenceDetected.get()) {
-                log.info(Constants.SILENCE_DETECTED);
+            // Check if we've exceeded max recording time
+            if (System.currentTimeMillis() - startTime >= Settings.MAX_RECORDING_TIME_MS) {
+                log.info(Constants.MAX_TIME_REACHED);
+                break;
             }
+        }
 
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.warn(Constants.RECORDING_INTERRUPTED);
+        if (silenceDetected.get()) {
+            log.info(Constants.SILENCE_DETECTED);
         }
 
         // Signal recording to stop

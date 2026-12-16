@@ -96,11 +96,12 @@ public class Listener extends Thread {
             }
         } else if (audioFormat.getSampleSizeInBits() == 8) {
             // 8-bit audio
+            int sensitivity = Settings.SOUND_DETECTION_SENSITIVITY * 127 / 32768;
             for (int i = 0; i < length; i++) {
                 int sample = (audioFormat.getEncoding() == AudioFormat.Encoding.PCM_UNSIGNED)
                         ? (audioData[i] & 0xff) - 128
                         : audioData[i];
-                if (Math.abs(sample) > Settings.SOUND_DETECTION_SENSITIVITY) {
+                if (Math.abs(sample) > sensitivity) {
                     return true;
                 }
             }

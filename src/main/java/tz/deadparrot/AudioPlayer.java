@@ -50,10 +50,8 @@ public class AudioPlayer {
                 if (shuttingDown) {
                     return;
                 }
-                File filePath = fileToPlay;
-
-                if (filePath.exists()) {
-                    audioInput = AudioSystem.getAudioInputStream(filePath);
+                if (fileToPlay.exists()) {
+                    audioInput = AudioSystem.getAudioInputStream(fileToPlay);
                     AudioFormat format = audioInput.getFormat();
                     DataLine.Info lineInfo = new DataLine.Info(SourceDataLine.class, format);
                     if (outputDevice != null) {
