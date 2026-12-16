@@ -59,8 +59,9 @@ public class DeadParrotGUI extends JFrame {
     // Runtime state
     private boolean isRunning = false;
     private final RepeaterController controller;
+
     private final Timer controllerUiTimer;
-    private RepeaterController.State displayedControllerState = RepeaterController.State.STOPPED;
+    private State displayedControllerState = State.STOPPED;
     private GuiLogAppender guiLogAppender;
 
     public DeadParrotGUI() {
@@ -716,7 +717,7 @@ public class DeadParrotGUI extends JFrame {
     }
 
     private void refreshControllerUi() {
-        RepeaterController.State state = controller.getState();
+        State state = controller.getState();
         isRunning = controller.isActive();
         statusLabel.setText("Status: " + state);
         startButton.setForeground(isRunning ? Color.GREEN : null);
@@ -725,8 +726,8 @@ public class DeadParrotGUI extends JFrame {
                 ? GUILabels.STATUS_RECORDING_ACTIVE : GUILabels.STATUS_RECORDING_IDLE);
         listenerStatusLabel.setText(isRunning
                 ? GUILabels.STATUS_LISTENER_ACTIVE : GUILabels.STATUS_LISTENER_IDLE);
-        if (state == RepeaterController.State.FAILED
-                && displayedControllerState != RepeaterController.State.FAILED
+        if (state == State.FAILED
+                && displayedControllerState != State.FAILED
                 && controller.getLastError() != null) {
             logToConsole(GUILabels.LOG_ERROR_STARTING_REPEATER + controller.getLastError());
         }

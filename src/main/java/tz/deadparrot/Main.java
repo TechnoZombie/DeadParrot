@@ -6,9 +6,12 @@ import tz.deadparrot.utils.AudioFormatProbe;
 import tz.deadparrot.utils.SettingsPersistence;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 
 /**
  * DeadParrot Ham Radio Repeater
@@ -45,6 +48,14 @@ public class Main {
                 useGui = false;
             }
 
+            if (useGui) {
+                SwingUtilities.invokeLater(Main::startGuiStartup);
+            } else {
+                runWithoutGui(serviceOnly);
+            }
+        }
+
+        private static void runWithoutGui(boolean serviceOnly) {
             log.info("Probing available audio formats...");
             AudioFormatProbe.probeAudioFormats();
             normalizeSavedAudioFormat();
@@ -64,15 +75,105 @@ public class Main {
 
                 Runtime.getRuntime().addShutdownHook(new Thread(controller::stopAsync, "DeadParrot-Shutdown"));
 
-                if (useGui) {
-                    SwingUtilities.invokeLater(() -> new DeadParrotGUI(controller).setVisible(true));
-                } else if (serviceOnly) {
+                if (serviceOnly) {
                     log.info("Web-control-only service ready; repeater audio is stopped until requested.");
                     awaitShutdown();
                 } else {
                     controller.start();
                     awaitShutdown();
                 }
+            }
+        }
+
+        private static void startGuiStartup() {
+            StartupWindow startupWindow = new StartupWindow();
+            startupWindow.setVisible(true);
+
+            SwingWorker<GuiStartup, String> startupWorker = new SwingWorker<>() {
+                @Override
+                protected GuiStartup doInBackground() {
+                    publish("Probing available audio formats...");
+                    AudioFormatProbe.probeAudioFormats();
+
+                    publish("Checking saved audio settings...");
+                    normalizeSavedAudioFormat();
+
+                    RepeaterController controller = new RepeaterController();
+                    WebControlServer webControlServer = new WebControlServer(controller);
+                    publish("Starting web control...");
+                    try {
+                        webControlServer.start();
+                    } catch (IOException | IllegalStateException | IllegalArgumentException e) {
+                        log.warn("Web control is unavailable: {}", e.getMessage());
+                    }
+
+                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                        controller.stopAsync();
+                        webControlServer.close();
+                    }, "DeadParrot-Shutdown"));
+
+                    publish("Preparing the control panel...");
+                    return new GuiStartup(controller);
+                }
+
+                @Override
+                protected void process(List<String> statuses) {
+                    startupWindow.setStatus(statuses.get(statuses.size() - 1));
+                }
+
+                @Override
+                protected void done() {
+                    startupWindow.dispose();
+                    try {
+                        new DeadParrotGUI(get().controller()).setVisible(true);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        showStartupError(e);
+                    } catch (ExecutionException e) {
+                        showStartupError(e.getCause());
+                    }
+                }
+            };
+            startupWorker.execute();
+        }
+
+        private static void showStartupError(Throwable error) {
+            log.error("Unable to initialize the graphical interface.", error);
+            JOptionPane.showMessageDialog(
+                    null,
+                    "DeadParrot could not finish starting:\n" + error.getMessage(),
+                    "Startup failed",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+
+        private record GuiStartup(RepeaterController controller) {
+        }
+
+        private static final class StartupWindow extends JWindow {
+            private final JLabel statusLabel = new JLabel("Starting DeadParrot...");
+
+            private StartupWindow() {
+                JPanel content = new JPanel(new BorderLayout(0, 14));
+                content.setBorder(new EmptyBorder(22, 28, 22, 28));
+
+                JLabel titleLabel = new JLabel("DeadParrot Ham Radio Repeater");
+                titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 18f));
+                content.add(titleLabel, BorderLayout.NORTH);
+
+                JPanel progressPanel = new JPanel(new BorderLayout(0, 8));
+                progressPanel.add(statusLabel, BorderLayout.NORTH);
+                JProgressBar progressBar = new JProgressBar();
+                progressBar.setIndeterminate(true);
+                progressPanel.add(progressBar, BorderLayout.CENTER);
+                content.add(progressPanel, BorderLayout.CENTER);
+
+                setContentPane(content);
+                setSize(420, 120);
+                setLocationRelativeTo(null);
+            }
+
+            private void setStatus(String status) {
+                statusLabel.setText(status);
             }
         }
 

@@ -6,6 +6,7 @@ import tz.deadparrot.utils.AudioFormatProbe;
 import tz.deadparrot.utils.SettingsPersistence;
 import tz.deadparrot.utils.SoundSettingsOpener;
 import tz.deadparrot.utils.SystemUtils;
+import tz.deadparrot.utils.State;
 
 import javax.sound.sampled.AudioFormat;
 import java.util.List;
@@ -15,9 +16,6 @@ import java.util.Set;
 
 @Slf4j
 public final class RepeaterController {
-    public enum State {
-        STOPPED, STARTING, RUNNING, STOPPING, FAILED
-    }
 
     private State state = State.STOPPED;
     private Processor processor;

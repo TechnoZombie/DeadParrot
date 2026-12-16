@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import lombok.extern.slf4j.Slf4j;
 import tz.deadparrot.utils.AudioDeviceManager;
+import tz.deadparrot.utils.State;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -354,7 +355,7 @@ public final class WebControlServer implements AutoCloseable {
     }
 
     private String statusJson() {
-        RepeaterController.State state = controller.getState();
+        State state = controller.getState();
         String error = controller.getLastError();
         return "{\"state\":\"" + state + "\",\"active\":" + controller.isActive()
                 + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":false,"

@@ -62,11 +62,9 @@ public class AudioPlayer {
                             log.warn("Failed to open selected output device {}; falling back to system default.",
                                     outputDevice.getName(), e);
                             line = AudioSystem.getSourceDataLine(format);
-                            log.info("Using system default audio output device.");
                         }
                     } else {
                         line = AudioSystem.getSourceDataLine(format);
-                        log.info("Using system default audio output device.");
                     }
 
                     activeLine = line;
