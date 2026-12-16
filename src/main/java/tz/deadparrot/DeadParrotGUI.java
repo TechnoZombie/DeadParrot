@@ -174,7 +174,11 @@ public class DeadParrotGUI extends JFrame {
                     AudioFormatProbe.probeAudioFormats();
                     log.info(GUILabels.LOG_AUDIO_PROBE_COMPLETED);
                 } finally {
-                    SwingUtilities.invokeLater(() -> runAudioProbeItem.setEnabled(true));
+                    SwingUtilities.invokeLater(() -> {
+                        refreshAudioFormatDropdown();
+                        updateSettings();
+                        runAudioProbeItem.setEnabled(true);
+                    });
                 }
             }, "AudioProbeThread").start();
         });
@@ -450,7 +454,11 @@ public class DeadParrotGUI extends JFrame {
                     log.info(GUILabels.LOG_AUDIO_PROBE_COMPLETED);
 
                 } finally {
-                    SwingUtilities.invokeLater(() -> runAudioProbeButton.setEnabled(true));
+                    SwingUtilities.invokeLater(() -> {
+                        refreshAudioFormatDropdown();
+                        updateSettings();
+                        runAudioProbeButton.setEnabled(true);
+                    });
                 }
             }, "AudioProbeThread").start();
         });
@@ -494,10 +502,10 @@ public class DeadParrotGUI extends JFrame {
         // Add listener for input device changes
         inputDeviceCombo.addActionListener(e -> {
             if (!updatingUI) {
-                updateSettings();
                 logToConsole(GUILabels.LOG_INPUT_DEVICE_CHANGED +
                     (inputDeviceCombo.getSelectedItem() != null ? inputDeviceCombo.getSelectedItem().toString() : "Default"));
                 refreshAudioFormatDropdown();
+                updateSettings();
             }
         });
 
@@ -593,6 +601,7 @@ public class DeadParrotGUI extends JFrame {
         } finally {
             updatingUI = false;
         }
+        updateSettings();
         logToConsole(GUILabels.LOG_DEVICES_LOADED);
     }
 
@@ -603,19 +612,10 @@ public class DeadParrotGUI extends JFrame {
 
             AudioDeviceManager.AudioDevice selectedDevice = (AudioDeviceManager.AudioDevice) inputDeviceCombo.getSelectedItem();
 
-            if (selectedDevice != null && selectedDevice.getMixerInfo() != null) {
-                // Get formats for selected device
-                java.util.List<AudioFormat> formats = AudioDeviceManager.getSupportedFormatsForInputDevice(selectedDevice);
-                if (!formats.isEmpty()) {
-                    for (AudioFormat format : formats) {
-                        audioFormatCombo.addItem(AudioDeviceManager.formatToString(format));
-                    }
-                } else {
-                    audioFormatCombo.addItem("Default Format");
-                }
-            } else {
-                // Use default format
-                audioFormatCombo.addItem("Default Format");
+            java.util.List<AudioFormat> formats =
+                    AudioDeviceManager.getSupportedFormatsForInputDevice(selectedDevice);
+            for (AudioFormat format : formats) {
+                audioFormatCombo.addItem(AudioDeviceManager.formatToString(format));
             }
 
             // Select saved format if available
@@ -629,6 +629,7 @@ public class DeadParrotGUI extends JFrame {
             } else if (audioFormatCombo.getItemCount() > 0) {
                 audioFormatCombo.setSelectedIndex(0);
             }
+            Settings.SELECTED_AUDIO_FORMAT = (String) audioFormatCombo.getSelectedItem();
         } finally {
             updatingUI = false;
         }
@@ -802,9 +803,8 @@ public class DeadParrotGUI extends JFrame {
             Settings.SELECTED_OUTPUT_DEVICE = device.getMixerInfo() != null ? device.getName() : null;
         }
 
-        if (audioFormatCombo != null && audioFormatCombo.getSelectedItem() != null) {
-            String formatString = (String) audioFormatCombo.getSelectedItem();
-            Settings.SELECTED_AUDIO_FORMAT = !formatString.equals("Default Format") ? formatString : null;
+        if (audioFormatCombo != null) {
+            Settings.SELECTED_AUDIO_FORMAT = (String) audioFormatCombo.getSelectedItem();
         }
 
         SettingsPersistence.saveSettings();

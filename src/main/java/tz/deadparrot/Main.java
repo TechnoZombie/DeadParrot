@@ -1,10 +1,13 @@
 package tz.deadparrot;
 
 import lombok.extern.slf4j.Slf4j;
+import tz.deadparrot.utils.AudioDeviceManager;
+import tz.deadparrot.utils.AudioFormatProbe;
 import tz.deadparrot.utils.SettingsPersistence;
 
 import javax.swing.*;
 import java.io.IOException;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -42,6 +45,10 @@ public class Main {
                 useGui = false;
             }
 
+            log.info("Probing available audio formats...");
+            AudioFormatProbe.probeAudioFormats();
+            normalizeSavedAudioFormat();
+
             RepeaterController controller = new RepeaterController();
             try (WebControlServer webControlServer = new WebControlServer(controller)) {
                 boolean webControlStarted = false;
@@ -66,6 +73,37 @@ public class Main {
                     controller.start();
                     awaitShutdown();
                 }
+            }
+        }
+
+        private static void normalizeSavedAudioFormat() {
+            List<AudioDeviceManager.AudioDevice> devices = AudioDeviceManager.getInputDevices();
+            AudioDeviceManager.AudioDevice selectedDevice = Settings.SELECTED_INPUT_DEVICE == null
+                    ? null
+                    : AudioDeviceManager.findDeviceByName(Settings.SELECTED_INPUT_DEVICE, devices);
+            List<javax.sound.sampled.AudioFormat> supportedFormats;
+            if (Settings.SELECTED_INPUT_DEVICE != null && selectedDevice == null) {
+                supportedFormats = List.of();
+            } else {
+                supportedFormats = AudioDeviceManager.getSupportedFormatsForInputDevice(selectedDevice);
+            }
+            boolean formatIsSupported = Settings.SELECTED_AUDIO_FORMAT != null
+                    && supportedFormats.stream()
+                    .map(AudioDeviceManager::formatToString)
+                    .anyMatch(Settings.SELECTED_AUDIO_FORMAT::equals);
+            if (Settings.SELECTED_AUDIO_FORMAT != null && formatIsSupported) {
+                return;
+            }
+            if (Settings.SELECTED_AUDIO_FORMAT != null) {
+                log.warn("Saved audio format is unavailable for the selected input device; using a probed format instead.");
+            }
+
+            String firstSupportedFormat = supportedFormats.isEmpty()
+                    ? null
+                    : AudioDeviceManager.formatToString(supportedFormats.get(0));
+            if (!java.util.Objects.equals(Settings.SELECTED_AUDIO_FORMAT, firstSupportedFormat)) {
+                Settings.SELECTED_AUDIO_FORMAT = firstSupportedFormat;
+                SettingsPersistence.saveSettings();
             }
         }
 

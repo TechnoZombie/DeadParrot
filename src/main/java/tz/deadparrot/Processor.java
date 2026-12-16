@@ -88,6 +88,12 @@ public class Processor {
             if (Settings.SELECTED_AUDIO_FORMAT != null) {
                 // Parse the format string (e.g., "44100 Hz, 16-bit, 2 ch")
                 selectedFormat = parseAudioFormatString(Settings.SELECTED_AUDIO_FORMAT);
+            } else {
+                java.util.List<AudioFormat> availableFormats =
+                        AudioDeviceManager.getSupportedFormatsForInputDevice(inputDevice);
+                if (!availableFormats.isEmpty()) {
+                    selectedFormat = availableFormats.get(0);
+                }
             }
 
             audioRecorder = new AudioRecorder(inputDevice, selectedFormat);

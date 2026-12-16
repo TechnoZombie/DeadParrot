@@ -7,6 +7,7 @@ import tz.deadparrot.utils.SettingsPersistence;
 import tz.deadparrot.utils.SoundSettingsOpener;
 import tz.deadparrot.utils.SystemUtils;
 
+import javax.sound.sampled.AudioFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -89,18 +90,19 @@ public final class RepeaterController {
 
     public synchronized List<String> getSupportedAudioFormats(String inputDeviceName) {
         String normalizedName = normalizeDeviceName(inputDeviceName);
+        List<AudioFormat> formats;
         if (normalizedName == null) {
-            return List.of("Default Format");
+            formats = AudioDeviceManager.getSupportedFormatsForDefaultInputDevice();
+        } else {
+            List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
+            validateDevice(normalizedName, inputDevices);
+            AudioDeviceManager.AudioDevice device =
+                    AudioDeviceManager.findDeviceByName(normalizedName, inputDevices);
+            formats = AudioDeviceManager.getSupportedFormatsForInputDevice(device);
         }
-
-        List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
-        validateDevice(normalizedName, inputDevices);
-        AudioDeviceManager.AudioDevice device =
-                AudioDeviceManager.findDeviceByName(normalizedName, inputDevices);
-        List<String> formats = AudioDeviceManager.getSupportedFormatsForInputDevice(device).stream()
+        return formats.stream()
                 .map(AudioDeviceManager::formatToString)
                 .toList();
-        return formats.isEmpty() ? List.of("Default Format") : formats;
     }
 
     private String validateAudioFormat(
@@ -109,12 +111,8 @@ public final class RepeaterController {
         if (normalizedFormat == null || "Default Format".equals(normalizedFormat)) {
             return null;
         }
-        if (inputDeviceName == null) {
-            throw new IllegalArgumentException("Select an input device before choosing an audio format.");
-        }
-
-        AudioDeviceManager.AudioDevice device =
-                AudioDeviceManager.findDeviceByName(inputDeviceName, inputDevices);
+        AudioDeviceManager.AudioDevice device = inputDeviceName == null
+                ? null : AudioDeviceManager.findDeviceByName(inputDeviceName, inputDevices);
         boolean supported = AudioDeviceManager.getSupportedFormatsForInputDevice(device).stream()
                 .map(AudioDeviceManager::formatToString)
                 .anyMatch(normalizedFormat::equals);

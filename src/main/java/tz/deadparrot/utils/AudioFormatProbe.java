@@ -3,6 +3,11 @@ package tz.deadparrot.utils;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * AudioFormatProbe
@@ -11,54 +16,87 @@ import javax.sound.sampled.*;
 
 @Slf4j
 public class AudioFormatProbe {
+    private static final String DEFAULT_INPUT = "";
+    private static volatile Map<String, List<AudioFormat>> supportedFormats = Map.of();
+
     public static void main(String[] args) {
         probeAudioFormats();
     }
 
-    public static void probeAudioFormats() {
-        Mixer.Info[] mixers = AudioSystem.getMixerInfo();
+    public static synchronized void probeAudioFormats() {
+        Map<String, List<AudioFormat>> discoveredFormats = new LinkedHashMap<>();
+        Mixer.Info[] mixers;
+        try {
+            mixers = AudioSystem.getMixerInfo();
+        } catch (RuntimeException e) {
+            supportedFormats = Map.of();
+            log.error("Unable to enumerate audio mixers for format probing.", e);
+            return;
+        }
 
         for (Mixer.Info mixerInfo : mixers) {
-            Mixer mixer = AudioSystem.getMixer(mixerInfo);
-            Line.Info[] lineInfos = mixer.getTargetLineInfo();
+            try {
+                List<AudioFormat> formats = probeMixer(AudioSystem.getMixer(mixerInfo), mixerInfo.getName());
+                discoveredFormats.put(mixerInfo.getName(), formats);
+            } catch (RuntimeException e) {
+                log.warn("Unable to probe audio mixer {}: {}", mixerInfo.getName(), e.getMessage());
+            }
+        }
 
-            if (lineInfos.length == 0) continue; // Not an input mixer
+        try {
+            discoveredFormats.put(DEFAULT_INPUT, probeMixer(AudioSystem.getMixer(null), "System default"));
+        } catch (RuntimeException e) {
+            log.warn("Unable to probe the system default input device: {}", e.getMessage());
+        }
 
-            log.info("🎤 Mixer: " + mixerInfo.getName());
+        Map<String, List<AudioFormat>> immutableFormats = new LinkedHashMap<>();
+        discoveredFormats.forEach((name, formats) -> immutableFormats.put(name, List.copyOf(formats)));
+        supportedFormats = Collections.unmodifiableMap(immutableFormats);
+        log.info("Audio format probe completed for {} input device(s).", discoveredFormats.size());
+    }
 
-            for (Line.Info lineInfo : lineInfos) {
-                if (!TargetDataLine.class.isAssignableFrom(lineInfo.getLineClass()))
-                    continue;
+    public static List<AudioFormat> getSupportedFormats(String inputDeviceName) {
+        String key = inputDeviceName == null ? DEFAULT_INPUT : inputDeviceName;
+        return supportedFormats.getOrDefault(key, List.of());
+    }
 
+    private static List<AudioFormat> probeMixer(Mixer mixer, String mixerName) {
+        List<AudioFormat> formats = new ArrayList<>();
+        List<String> formatLabels = new ArrayList<>();
+        boolean hasInputLine = false;
+        for (Line.Info lineInfo : mixer.getTargetLineInfo()) {
+            if (!TargetDataLine.class.isAssignableFrom(lineInfo.getLineClass())) {
+                continue;
+            }
+            hasInputLine = true;
+            for (AudioFormat format : AudioDeviceManager.getCommonFormats()) {
+                TargetDataLine line = null;
                 try {
-                    TargetDataLine line = (TargetDataLine) mixer.getLine(lineInfo);
-                    for (AudioFormat format : getCommonFormats()) {
+                    line = (TargetDataLine) mixer.getLine(lineInfo);
+                    line.open(format);
+                    String formatLabel = AudioDeviceManager.formatToString(format);
+                    if (!formatLabels.contains(formatLabel)) {
+                        formats.add(format);
+                        formatLabels.add(formatLabel);
+                    }
+                    log.info("Supported audio format on {}: {}", mixerName, format);
+                } catch (Exception e) {
+                    log.debug("Audio format {} not supported on {}: {}", format, mixerName, e.getMessage());
+                } finally {
+                    if (line != null && line.isOpen()) {
                         try {
-                            line.open(format);
-                            log.info("✅ Supported: " + format);
                             line.close();
-                        } catch (Exception e) {
-                            log.info("❌ Not supported: " + format);
+                        } catch (RuntimeException e) {
+                            log.warn("Unable to close audio line for {}: {}", mixerName, e.getMessage());
                         }
                     }
-                } catch (LineUnavailableException e) {
-                    log.info("❌ Line unavailable: " + e.getMessage());
                 }
             }
         }
+        if (hasInputLine && formats.isEmpty()) {
+            log.info("No probed audio formats are supported on {}.", mixerName);
+        }
+        return formats;
     }
 
-    private static AudioFormat[] getCommonFormats() {
-        return new AudioFormat[]{
-                new AudioFormat(44100f, 8, 1, true, false),
-                new AudioFormat(8000f, 16, 1, true, false),
-                new AudioFormat(16000f, 16, 1, true, false),
-                new AudioFormat(22050f, 16, 1, true, false),
-                new AudioFormat(44100f, 16, 1, true, false),
-                new AudioFormat(44100f, 16, 2, true, false),
-                new AudioFormat(44100f, 24, 2, true, false),
-                new AudioFormat(48000f, 24, 2, true, false),
-                new AudioFormat(96000f, 24, 2, true, false)
-        };
-    }
 }
