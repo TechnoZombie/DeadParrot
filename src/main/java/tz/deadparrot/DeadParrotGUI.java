@@ -704,7 +704,7 @@ public class DeadParrotGUI extends JFrame {
 
     private void stopRepeater() {
         try {
-            controller.stop();
+            controller.stopAsync();
             refreshControllerUi();
 
         } catch (Exception ex) {

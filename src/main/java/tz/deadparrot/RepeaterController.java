@@ -217,6 +217,43 @@ public final class RepeaterController {
         }
     }
 
+    public void stopAsync() {
+        Processor current;
+        synchronized (this) {
+            if (state == State.STOPPED || state == State.STOPPING) {
+                return;
+            }
+            state = State.STOPPING;
+            current = processor;
+        }
+
+        Thread shutdown = new Thread(() -> {
+            try {
+                if (current != null) {
+                    current.shutdown();
+                }
+                synchronized (RepeaterController.this) {
+                    if (processor == current) {
+                        state = State.STOPPED;
+                        processor = null;
+                        RepeaterController.this.notifyAll();
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.error("Failed to stop repeater", e);
+                synchronized (RepeaterController.this) {
+                    if (processor == current) {
+                        lastError = Objects.toString(e.getMessage(), e.getClass().getSimpleName());
+                        state = State.FAILED;
+                        RepeaterController.this.notifyAll();
+                    }
+                }
+            }
+        }, "DeadParrot-Processor-Shutdown");
+        shutdown.setDaemon(true);
+        shutdown.start();
+    }
+
     public synchronized State getState() {
         return state;
     }

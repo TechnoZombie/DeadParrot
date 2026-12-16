@@ -6,7 +6,7 @@ import java.util.concurrent.locks.LockSupport;
 @Slf4j
 public class AudioMarker {
 
-    AudioPlayer player;
+    volatile AudioPlayer player;
     private volatile boolean running;
     private Thread markerThread;
 

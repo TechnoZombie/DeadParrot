@@ -13,11 +13,11 @@ import java.util.concurrent.locks.LockSupport;
 @Slf4j
 public class AudioRecorder {
     DataLine.Info dataInfo;
-    TargetDataLine recorderLine;
-    AudioInputStream recordingStream;
+    volatile TargetDataLine recorderLine;
+    volatile AudioInputStream recordingStream;
     AudioPlayer audioPlayer;
     File outputFile;
-    Thread audioRecorderThread;
+    volatile Thread audioRecorderThread;
     WaveWriterUtil waveWriterUtil = new WaveWriterUtil();
     private volatile AtomicBoolean activeRecording;
     private volatile boolean shuttingDown;
@@ -92,7 +92,8 @@ public class AudioRecorder {
                 log.error(Constants.RECORDING_FAILED, e);
                 recordingActive.set(false);
             }
-        });
+        }, "DeadParrot-AudioRecorder");
+        audioRecorderThread.setDaemon(true);
 
         audioRecorderThread.start();
         log.info(Constants.RECORDING_STARTED);
@@ -212,8 +213,12 @@ public class AudioRecorder {
 
         try {
             if (this.audioRecorderThread != null && audioRecorderThread != Thread.currentThread()) {
-                audioRecorderThread.join(); // ensure the file is fully written
-                log.info(Constants.RECORDING_FINISHED);
+                audioRecorderThread.join(5000);
+                if (audioRecorderThread.isAlive()) {
+                    log.warn("Recording thread did not stop within the shutdown timeout.");
+                } else {
+                    log.info(Constants.RECORDING_FINISHED);
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -239,7 +244,11 @@ public class AudioRecorder {
         }
         try {
             if (audioRecorderThread != null && audioRecorderThread != Thread.currentThread()) {
-                audioRecorderThread.join();
+                audioRecorderThread.interrupt();
+                audioRecorderThread.join(5000);
+                if (audioRecorderThread.isAlive()) {
+                    log.warn("Recording thread did not stop within the shutdown timeout.");
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

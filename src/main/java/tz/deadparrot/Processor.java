@@ -92,6 +92,7 @@ public class Processor {
 
             audioRecorder = new AudioRecorder(inputDevice, selectedFormat);
             listener = new Listener(audioRecorder, inputDevice, selectedFormat);
+            listener.setDaemon(true);
             listener.start();
         } catch (LineUnavailableException e) {
             log.error(Constants.LINE_UNAVAILABLE, e);

@@ -55,7 +55,7 @@ public class Main {
                     return;
                 }
 
-                Runtime.getRuntime().addShutdownHook(new Thread(controller::stop, "DeadParrot-Shutdown"));
+                Runtime.getRuntime().addShutdownHook(new Thread(controller::stopAsync, "DeadParrot-Shutdown"));
 
                 if (useGui) {
                     SwingUtilities.invokeLater(() -> new DeadParrotGUI(controller).setVisible(true));

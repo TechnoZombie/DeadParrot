@@ -243,7 +243,7 @@ public final class WebControlServer implements AutoCloseable {
                     sendJson(exchange, started ? 202 : 409,
                             "{\"accepted\":" + started + ",\"state\":\"" + controller.getState() + "\"}");
                 } else {
-                    controller.stop();
+                    controller.stopAsync();
                     sendJson(exchange, 200, "{\"state\":\"" + controller.getState() + "\"}");
                 }
             } else {

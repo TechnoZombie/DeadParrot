@@ -11,7 +11,7 @@ import java.io.*;
 public class AudioPlayer {
     private File leadingPing;
     private File markerFile;
-    private Thread audioPlayerThread;
+    private volatile Thread audioPlayerThread;
     private final AudioDeviceManager.AudioDevice outputDevice;
     private volatile SourceDataLine activeLine;
     private volatile boolean shuttingDown;
@@ -125,7 +125,8 @@ public class AudioPlayer {
                     }
                 }
             }
-        });
+        }, "DeadParrot-AudioPlayer");
+        audioPlayerThread.setDaemon(true);
 
         audioPlayerThread.start();
 
@@ -140,7 +141,11 @@ public class AudioPlayer {
         try {
             if (audioPlayerThread != null && audioPlayerThread.isAlive()) {
                 log.info("Waiting for audio playback to finish before deleting marker.");
-                audioPlayerThread.join();  // Wait until file is no longer in use
+                audioPlayerThread.join(3000);
+                if (audioPlayerThread.isAlive()) {
+                    log.warn("Audio playback thread did not stop; skipping marker deletion.");
+                    return;
+                }
             }
 
         } catch (InterruptedException e) {
@@ -171,7 +176,10 @@ public class AudioPlayer {
         if (playerThread != null && playerThread != Thread.currentThread()) {
             playerThread.interrupt();
             try {
-                playerThread.join();
+                playerThread.join(3000);
+                if (playerThread.isAlive()) {
+                    log.warn("Audio playback thread did not stop within the shutdown timeout.");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

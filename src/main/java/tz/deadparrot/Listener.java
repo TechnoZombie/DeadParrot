@@ -10,8 +10,7 @@ public class Listener extends Thread {
 
     private final AudioRecorder recorder;
     private volatile boolean running = true;
-    private TargetDataLine line = null;
-    private boolean keepAlive = true;
+    private volatile TargetDataLine line;
     private final AudioFormat audioFormat;
     private final AudioDeviceManager.AudioDevice inputDevice;
 
@@ -27,7 +26,7 @@ public class Listener extends Thread {
 
     @Override
     public void run() {
-        while (keepAlive) {
+        while (running) {
             try {
                 DataLine.Info info = new DataLine.Info(TargetDataLine.class, audioFormat);
                 if (!AudioSystem.isLineSupported(info)) {
@@ -56,7 +55,7 @@ public class Listener extends Thread {
                 byte[] buffer = new byte[4096];
                 while (running) {
                     int bytesRead = line.read(buffer, 0, buffer.length);
-                    if (bytesRead > 0) {
+                    if (running && bytesRead > 0) {
                         if (detectSound(buffer, bytesRead)) {
                             log.info(Constants.SOUND_DETECTED);
                             line.stop();
@@ -110,11 +109,21 @@ public class Listener extends Thread {
     }
 
     public void shutdown() {
+        running = false;
+        interrupt();
         if (line != null && line.isOpen()) {
             line.close();
         }
-        running = false;
-        keepAlive = false;
+        if (Thread.currentThread() != this) {
+            try {
+                join(3000);
+                if (isAlive()) {
+                    log.warn("Listener thread did not stop within the shutdown timeout.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
 }
