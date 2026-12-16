@@ -512,6 +512,7 @@ public class DeadParrotGUI extends JFrame {
         // Add listener for output device changes
         outputDeviceCombo.addActionListener(e -> {
             if (!updatingUI) {
+                refreshAudioFormatDropdown();
                 updateSettings();
                 logToConsole(GUILabels.LOG_OUTPUT_DEVICE_CHANGED +
                     (outputDeviceCombo.getSelectedItem() != null ? outputDeviceCombo.getSelectedItem().toString() : "Default"));

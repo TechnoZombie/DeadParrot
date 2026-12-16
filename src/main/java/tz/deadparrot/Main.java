@@ -78,14 +78,20 @@ public class Main {
 
         private static void normalizeSavedAudioFormat() {
             List<AudioDeviceManager.AudioDevice> devices = AudioDeviceManager.getInputDevices();
+            List<AudioDeviceManager.AudioDevice> outputDevices = AudioDeviceManager.getOutputDevices();
             AudioDeviceManager.AudioDevice selectedDevice = Settings.SELECTED_INPUT_DEVICE == null
                     ? null
                     : AudioDeviceManager.findDeviceByName(Settings.SELECTED_INPUT_DEVICE, devices);
+            AudioDeviceManager.AudioDevice selectedOutputDevice = Settings.SELECTED_OUTPUT_DEVICE == null
+                    ? null
+                    : AudioDeviceManager.findDeviceByName(Settings.SELECTED_OUTPUT_DEVICE, outputDevices);
             List<javax.sound.sampled.AudioFormat> supportedFormats;
             if (Settings.SELECTED_INPUT_DEVICE != null && selectedDevice == null) {
                 supportedFormats = List.of();
+            } else if (Settings.SELECTED_OUTPUT_DEVICE != null && selectedOutputDevice == null) {
+                supportedFormats = List.of();
             } else {
-                supportedFormats = AudioDeviceManager.getSupportedFormatsForInputDevice(selectedDevice);
+                supportedFormats = AudioDeviceManager.getCompatibleFormats(selectedDevice, selectedOutputDevice);
             }
             boolean formatIsSupported = Settings.SELECTED_AUDIO_FORMAT != null
                     && supportedFormats.stream()

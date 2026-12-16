@@ -54,10 +54,6 @@ public class AudioRecorder {
         // Get the data line info
         dataInfo = new DataLine.Info(TargetDataLine.class, selectedAudioFormat);
 
-        if (!AudioSystem.isLineSupported(dataInfo)) {
-            log.error(Constants.LINE_NOT_SUPPORTED);
-        }
-
         try {
             if (selectedMixer != null) {
                 recorderLine = (TargetDataLine) selectedMixer.getLine(dataInfo);

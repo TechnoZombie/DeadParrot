@@ -133,6 +133,13 @@ public class AudioDeviceManager {
         return AudioFormatProbe.getSupportedFormats(null);
     }
 
+    public static List<AudioFormat> getCompatibleFormats(
+            AudioDevice inputDevice, AudioDevice outputDevice) {
+        String inputName = inputDevice == null ? null : inputDevice.getName();
+        String outputName = outputDevice == null ? null : outputDevice.getName();
+        return AudioFormatProbe.getCompatibleFormats(inputName, outputName);
+    }
+
     /**
      * Get display string for audio format
      */

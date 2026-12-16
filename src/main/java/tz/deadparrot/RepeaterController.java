@@ -64,7 +64,8 @@ public final class RepeaterController {
             throw new IllegalStateException("Stop the repeater before changing audio devices.");
         }
         String audioFormat = Settings.SELECTED_AUDIO_FORMAT;
-        if (audioFormat != null && !getSupportedAudioFormats(inputDeviceName).contains(audioFormat)) {
+        if (audioFormat != null
+                && !getSupportedAudioFormats(inputDeviceName, outputDeviceName).contains(audioFormat)) {
             audioFormat = null;
         }
         configureAudioDevices(inputDeviceName, outputDeviceName, audioFormat);
@@ -78,9 +79,11 @@ public final class RepeaterController {
         String normalizedInput = normalizeDeviceName(inputDeviceName);
         String normalizedOutput = normalizeDeviceName(outputDeviceName);
         List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
+        List<AudioDeviceManager.AudioDevice> outputDevices = AudioDeviceManager.getOutputDevices();
         validateDevice(normalizedInput, inputDevices);
-        validateDevice(outputDeviceName, AudioDeviceManager.getOutputDevices());
-        String normalizedFormat = validateAudioFormat(normalizedInput, audioFormat, inputDevices);
+        validateDevice(normalizedOutput, outputDevices);
+        String normalizedFormat = validateAudioFormat(
+                normalizedInput, normalizedOutput, audioFormat, inputDevices, outputDevices);
 
         Settings.SELECTED_INPUT_DEVICE = normalizedInput;
         Settings.SELECTED_OUTPUT_DEVICE = normalizedOutput;
@@ -89,35 +92,57 @@ public final class RepeaterController {
     }
 
     public synchronized List<String> getSupportedAudioFormats(String inputDeviceName) {
+        return getSupportedAudioFormats(inputDeviceName, Settings.SELECTED_OUTPUT_DEVICE);
+    }
+
+    public synchronized List<String> getSupportedAudioFormats(
+            String inputDeviceName, String outputDeviceName) {
         String normalizedName = normalizeDeviceName(inputDeviceName);
-        List<AudioFormat> formats;
-        if (normalizedName == null) {
-            formats = AudioDeviceManager.getSupportedFormatsForDefaultInputDevice();
-        } else {
-            List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
-            validateDevice(normalizedName, inputDevices);
-            AudioDeviceManager.AudioDevice device =
-                    AudioDeviceManager.findDeviceByName(normalizedName, inputDevices);
-            formats = AudioDeviceManager.getSupportedFormatsForInputDevice(device);
-        }
+        String normalizedOutputName = normalizeDeviceName(outputDeviceName);
+        List<AudioDeviceManager.AudioDevice> inputDevices = AudioDeviceManager.getInputDevices();
+        List<AudioDeviceManager.AudioDevice> outputDevices = AudioDeviceManager.getOutputDevices();
+        validateDevice(normalizedName, inputDevices);
+        validateDevice(normalizedOutputName, outputDevices);
+        AudioDeviceManager.AudioDevice inputDevice = normalizedName == null
+                ? null : AudioDeviceManager.findDeviceByName(normalizedName, inputDevices);
+        AudioDeviceManager.AudioDevice outputDevice = normalizedOutputName == null
+                ? null : AudioDeviceManager.findDeviceByName(normalizedOutputName, outputDevices);
+        List<AudioFormat> formats = AudioDeviceManager.getCompatibleFormats(inputDevice, outputDevice);
         return formats.stream()
                 .map(AudioDeviceManager::formatToString)
                 .toList();
     }
 
+    private List<AudioFormat> getCompatibleAudioFormats(
+            String inputDeviceName, String outputDeviceName,
+            List<AudioDeviceManager.AudioDevice> inputDevices,
+            List<AudioDeviceManager.AudioDevice> outputDevices) {
+        AudioDeviceManager.AudioDevice inputDevice = inputDeviceName == null
+                ? null : AudioDeviceManager.findDeviceByName(inputDeviceName, inputDevices);
+        AudioDeviceManager.AudioDevice outputDevice = outputDeviceName == null
+                ? null : AudioDeviceManager.findDeviceByName(outputDeviceName, outputDevices);
+        return AudioDeviceManager.getCompatibleFormats(inputDevice, outputDevice);
+    }
+
+    /*
+     * The selected capture format must be openable by the input device and the
+     * corresponding recording format must also be playable by the output device.
+     */
     private String validateAudioFormat(
-            String inputDeviceName, String audioFormat, List<AudioDeviceManager.AudioDevice> inputDevices) {
+            String inputDeviceName, String outputDeviceName, String audioFormat,
+            List<AudioDeviceManager.AudioDevice> inputDevices,
+            List<AudioDeviceManager.AudioDevice> outputDevices) {
         String normalizedFormat = normalizeDeviceName(audioFormat);
         if (normalizedFormat == null || "Default Format".equals(normalizedFormat)) {
             return null;
         }
-        AudioDeviceManager.AudioDevice device = inputDeviceName == null
-                ? null : AudioDeviceManager.findDeviceByName(inputDeviceName, inputDevices);
-        boolean supported = AudioDeviceManager.getSupportedFormatsForInputDevice(device).stream()
+        boolean supported = getCompatibleAudioFormats(
+                inputDeviceName, outputDeviceName, inputDevices, outputDevices).stream()
                 .map(AudioDeviceManager::formatToString)
                 .anyMatch(normalizedFormat::equals);
         if (!supported) {
-            throw new IllegalArgumentException("The selected audio format is not supported by the input device.");
+            throw new IllegalArgumentException(
+                    "The selected audio format is not supported by both selected devices.");
         }
         return normalizedFormat;
     }

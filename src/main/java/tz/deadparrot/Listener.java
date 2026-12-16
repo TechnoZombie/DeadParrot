@@ -29,10 +29,6 @@ public class Listener extends Thread {
         while (running) {
             try {
                 DataLine.Info info = new DataLine.Info(TargetDataLine.class, audioFormat);
-                if (!AudioSystem.isLineSupported(info)) {
-                    log.error(Constants.LINE_NOT_SUPPORTED);
-                    return;
-                }
 
                 // Use selected input device if available
                 if (inputDevice != null && inputDevice.getMixerInfo() != null) {

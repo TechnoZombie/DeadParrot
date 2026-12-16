@@ -150,11 +150,13 @@ public final class WebControlServer implements AutoCloseable {
                 try {
                     var query = parseForm(exchange.getRequestURI().getRawQuery() == null
                             ? "" : exchange.getRequestURI().getRawQuery());
-                    if (!query.isEmpty() && (query.size() != 1 || !query.containsKey("input"))) {
-                        sendText(exchange, 400, "Provide only the input device name.");
+                    if (query.size() > 2
+                            || query.keySet().stream().anyMatch(key -> !key.equals("input") && !key.equals("output"))) {
+                        sendText(exchange, 400, "Provide only input and output device names.");
                         return;
                     }
-                    sendJson(exchange, 200, audioFormatsJson(query.get("input")));
+                    sendJson(exchange, 200, audioFormatsJson(
+                            query.get("input"), query.getOrDefault("output", Settings.SELECTED_OUTPUT_DEVICE)));
                 } catch (IllegalArgumentException e) {
                     sendText(exchange, 400, e.getMessage());
                 }
@@ -371,8 +373,8 @@ public final class WebControlServer implements AutoCloseable {
                 + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":false}";
     }
 
-    private String audioFormatsJson(String inputDeviceName) {
-        List<String> formats = controller.getSupportedAudioFormats(inputDeviceName);
+    private String audioFormatsJson(String inputDeviceName, String outputDeviceName) {
+        List<String> formats = controller.getSupportedAudioFormats(inputDeviceName, outputDeviceName);
         StringBuilder json = new StringBuilder("{\"audioFormats\":[");
         for (int i = 0; i < formats.size(); i++) {
             if (i > 0) {

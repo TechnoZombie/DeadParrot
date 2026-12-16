@@ -40,10 +40,11 @@ async function refreshAudioFormats(savedAudioFormat = null) {
   const requestId = ++audioFormatRequest;
   const select = document.querySelector("#audio-format");
   const inputDevice = document.querySelector("#input-device").value;
+  const outputDevice = document.querySelector("#output-device").value;
   const currentFormat = select.value;
   select.disabled = true;
   try {
-    const query = new URLSearchParams({ input: inputDevice });
+    const query = new URLSearchParams({ input: inputDevice, output: outputDevice });
     const result = await request(`api/audio-formats?${query}`);
     if (requestId !== audioFormatRequest) return;
     select.replaceChildren(...result.audioFormats.map(format => new Option(format, format)));
@@ -156,6 +157,7 @@ document.querySelector("#save-devices").addEventListener("click", async () => {
 });
 
 document.querySelector("#input-device").addEventListener("change", () => refreshAudioFormats());
+document.querySelector("#output-device").addEventListener("change", () => refreshAudioFormats());
 
 document.querySelector("#save-options").addEventListener("click", async () => {
   const values = {};
