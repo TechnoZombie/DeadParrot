@@ -48,3 +48,4 @@ buildNumber.properties
 .classpath
 *.psd
 deadparrot.settings
+/.github/agents/
