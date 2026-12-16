@@ -32,10 +32,10 @@ public class Main {
                     case "--no-gui" -> useGui = false;
                     case "--gui" -> useGui = true;
                     case "--help", "-h" -> {
-                        System.out.println("Usage: java -jar deadparrot.jar [--service|--no-gui|--gui]");
-                        System.out.println("  --service  Run web control idle; start audio from the browser.");
-                        System.out.println("  --no-gui   Run headless and start host audio immediately.");
-                        System.out.println("  --gui      Show Swing UI, overriding the USE_GUI setting.");
+                        log.info("Usage: java -jar deadparrot.jar [--service|--no-gui|--gui]");
+                        log.info("  --service  Run web control idle; start audio from the browser.");
+                        log.info("  --no-gui   Run headless and start host audio immediately.");
+                        log.info("  --gui      Show Swing UI, overriding the USE_GUI setting.");
                         return;
                     }
                     default -> {
