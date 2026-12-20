@@ -72,7 +72,7 @@ public class GUILabels {
     // Labels
     public static final String INPUT_DEVICE_LABEL = "Input Device:";
     public static final String OUTPUT_DEVICE_LABEL = "Output Device:";
-    public static final String AUDIO_FORMAT_LABEL = "Audio Format:";
+    public static final String INPUT_AUDIO_FORMAT_LABEL = "Input Audio Format:";
 
     // Tooltips
     public static final String INPUT_DEVICE_TOOLTIP = "Select the audio input (recording) device to use.";
