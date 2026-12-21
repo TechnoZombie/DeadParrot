@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -19,11 +20,10 @@ import java.net.URLDecoder;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 public final class WebControlServer implements AutoCloseable {
-    private static final String BROWSER_AUDIO_REASON =
-            "Browser audio transport is not implemented. Audio remains connected to the host through Java Sound.";
     private final RepeaterController controller;
     private HttpServer server;
     private ExecutorService executor;
@@ -179,6 +179,37 @@ public final class WebControlServer implements AutoCloseable {
                 } catch (IllegalArgumentException e) {
                     sendText(exchange, 400, e.getMessage());
                 }
+            } else if ("POST".equals(method) && "/api/audio/live-monitor".equals(path)) {
+                String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+                if (contentType == null
+                        || !"application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim())) {
+                    sendText(exchange, 415, "Send form-encoded live monitor settings.");
+                    return;
+                }
+                byte[] body = exchange.getRequestBody().readNBytes(4097);
+                if (body.length > 4096) {
+                    sendText(exchange, 413, "Request body is too large.");
+                    return;
+                }
+                java.util.Map<String, String> form;
+                try {
+                    form = parseForm(new String(body, StandardCharsets.UTF_8));
+                } catch (IllegalArgumentException e) {
+                    sendText(exchange, 400, e.getMessage());
+                    return;
+                }
+                if (form.size() != 1 || !form.containsKey("enabled")
+                        || (!"true".equalsIgnoreCase(form.get("enabled"))
+                        && !"false".equalsIgnoreCase(form.get("enabled")))) {
+                    sendText(exchange, 400, "Provide one enabled field with a true or false value.");
+                    return;
+                }
+                controller.setLiveMonitorEnabled(Boolean.parseBoolean(form.get("enabled")));
+                sendJson(exchange, 200,
+                        "{\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled() + "}");
+            } else if ("GET".equals(method) && "/api/audio/live".equals(path)) {
+                streamLiveAudio(exchange);
+                return;
             } else if ("POST".equals(method) && "/api/logs/clear".equals(path)) {
                 WebLogBuffer.clear();
                 sendJson(exchange, 200, "{\"cleared\":true}");
@@ -260,6 +291,55 @@ public final class WebControlServer implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    private void streamLiveAudio(HttpExchange exchange) throws IOException {
+        if (!controller.isActive()) {
+            sendText(exchange, 409, "Start the repeater before listening to live audio.");
+            return;
+        }
+        if (!controller.isLiveMonitorEnabled()) {
+            sendText(exchange, 409, "Enable live monitoring before listening to live audio.");
+            return;
+        }
+
+        try (LiveAudioBroadcaster.Subscription subscription =
+                     LiveAudioBroadcaster.getInstance().subscribe()) {
+            exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
+            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+            exchange.sendResponseHeaders(200, 0);
+
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(LiveAudioBroadcaster.STREAM_HEADER);
+                output.flush();
+                while (controller.isActive() && controller.isLiveMonitorEnabled()) {
+                    LiveAudioBroadcaster.AudioPacket packet = subscription.poll(500, TimeUnit.MILLISECONDS);
+                    if (packet == null) {
+                        continue;
+                    }
+                    writeLittleEndianInt(output, packet.sampleRate());
+                    writeLittleEndianInt(output, packet.pcm16Mono().length);
+                    output.write(packet.pcm16Mono());
+                    output.flush();
+                }
+            }
+        } catch (SocketException e) {
+            if (controller.isActive() && controller.isLiveMonitorEnabled()) {
+                log.debug("Live audio client disconnected: {}", e.getMessage());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException e) {
+            log.warn("Failed to stream live audio to the browser client.", e);
+        }
+    }
+
+    private void writeLittleEndianInt(OutputStream output, int value) throws IOException {
+        output.write(value & 0xff);
+        output.write((value >>> 8) & 0xff);
+        output.write((value >>> 16) & 0xff);
+        output.write((value >>> 24) & 0xff);
     }
 
     private boolean validRequestOrigin(HttpExchange exchange) {
@@ -358,8 +438,8 @@ public final class WebControlServer implements AutoCloseable {
         State state = controller.getState();
         String error = controller.getLastError();
         return "{\"state\":\"" + state + "\",\"active\":" + controller.isActive()
-                + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":false,"
-                + "\"browserAudioReason\":\"" + jsonEscape(BROWSER_AUDIO_REASON) + "\",\"error\":"
+                + ",\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled()
+                + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":true,\"error\":"
                 + (error == null ? "null" : "\"" + jsonEscape(error) + "\"") + "}";
     }
 
@@ -371,7 +451,7 @@ public final class WebControlServer implements AutoCloseable {
                 + ",\"selectedInputDevice\":" + nullableJson(Settings.SELECTED_INPUT_DEVICE)
                 + ",\"selectedOutputDevice\":" + nullableJson(Settings.SELECTED_OUTPUT_DEVICE)
                 + ",\"selectedAudioFormat\":" + nullableJson(Settings.SELECTED_AUDIO_FORMAT)
-                + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":false}";
+                + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":true}";
     }
 
     private String audioFormatsJson(String inputDeviceName, String outputDeviceName) {

@@ -81,6 +81,12 @@ public class Settings {
     public static boolean SPY_MODE = false;
 
     /**
+     * When enabled, detected audio is sent to the host output and made
+     * available to authenticated web clients while recording.
+     */
+    public static volatile boolean LIVE_MONITOR_ENABLED = false;
+
+    /**
      * When true, enables marker mode (only plays audio marker, no other features).
      * Default: false
      * MARKER_TIME sets how far apart markers are played

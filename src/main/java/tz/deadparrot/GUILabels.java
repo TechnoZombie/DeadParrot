@@ -20,6 +20,7 @@ public class GUILabels {
     public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX = "Open OS Recording Settings";
     public static final String EASTER_EGG_CHECKBOX = "Easter Egg";
     public static final String DARK_MODE_CHECKBOX = "Dark Mode";
+    public static final String LIVE_AUDIO_MONITOR_CHECKBOX = "Live Audio Monitor";
 
     // Tooltips
     public static final String SPY_MODE_CHECKBOX_TOOLTIP = "Enable spy mode - automatically enables keep recordings and disables marker mode.";
@@ -29,6 +30,8 @@ public class GUILabels {
     public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP = "Open OS sound recording settings on start.";
     public static final String EASTER_EGG_CHECKBOX_TOOLTIP = "Activate the Easter Egg!";
     public static final String DARK_MODE_CHECKBOX_TOOLTIP = "Enable Dark Mode for the interface.";
+    public static final String LIVE_AUDIO_MONITOR_CHECKBOX_TOOLTIP =
+            "Play detected audio through the host output and make it available to web listeners.";
 
     /**
      * Save Directory Panel

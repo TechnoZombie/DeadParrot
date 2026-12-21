@@ -1,6 +1,10 @@
 let bearerToken = "";
 let settings = {};
 let audioFormatRequest = 0;
+let liveAudioAbort = null;
+let liveAudioReader = null;
+let liveAudioContext = null;
+let liveAudioNode = null;
 const messageStates = new WeakMap();
 const SUCCESS_MESSAGE_DURATION_MS = 4000;
 const optionIds = ["spyMode", "markerMode", "keepRecordings", "printSettings",
@@ -82,6 +86,15 @@ function updateStatus(status) {
   }
   document.querySelector("#start").disabled = active;
   document.querySelector("#stop").disabled = !active;
+  const liveMonitorEnabled = Boolean(status.liveMonitorEnabled);
+  const monitorCheckbox = document.querySelector("#live-monitor-enabled");
+  monitorCheckbox.checked = liveMonitorEnabled;
+  const listenButton = document.querySelector("#listen-live-audio");
+  listenButton.disabled = !liveAudioAbort && (!active || !liveMonitorEnabled);
+  if (!liveMonitorEnabled && liveAudioAbort) void stopBrowserAudio();
+  document.querySelector("#live-audio-status").textContent = liveMonitorEnabled
+    ? (liveAudioReader ? "Listening to live audio." : liveAudioAbort ? "Connecting to live audio…" : "Live monitoring enabled.")
+    : "Live monitoring is off.";
 }
 
 async function refreshStatus() {
@@ -93,7 +106,168 @@ async function refreshStatus() {
     document.querySelector("#footer-status").textContent = "Status: OFFLINE";
     document.querySelector("#state-dot").classList.remove("running");
     document.querySelector("#status-dot").classList.remove("running");
+    document.querySelector("#live-monitor-enabled").checked = false;
+    document.querySelector("#listen-live-audio").disabled = true;
+    if (liveAudioAbort) void stopBrowserAudio();
   }
+}
+
+function appendBytes(left, right) {
+  const combined = new Uint8Array(left.length + right.length);
+  combined.set(left);
+  combined.set(right, left.length);
+  return combined;
+}
+
+function readLittleEndianInt(bytes, offset) {
+  return (bytes[offset] | (bytes[offset + 1] << 8)
+    | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
+}
+
+async function consumeLiveAudio(reader, context, signal) {
+  const ring = new Float32Array(Math.max(context.sampleRate * 2, 192000));
+  let readIndex = 0;
+  let writeIndex = 0;
+  let queued = 0;
+  let fractionalIndex = 0;
+  let inputSampleRate = context.sampleRate;
+  let pending = new Uint8Array(0);
+  let headerRead = false;
+  let node = null;
+
+  function enqueue(samples) {
+    for (const sample of samples) {
+      if (queued === ring.length) {
+        readIndex = (readIndex + 1) % ring.length;
+        queued--;
+      }
+      ring[writeIndex] = sample;
+      writeIndex = (writeIndex + 1) % ring.length;
+      queued++;
+    }
+  }
+
+  function createOutputNode() {
+    node = context.createScriptProcessor(2048, 0, 2);
+    node.onaudioprocess = event => {
+      const output = event.outputBuffer;
+      const channels = output.numberOfChannels;
+      const channelData = Array.from({ length: channels }, (_, channel) => output.getChannelData(channel));
+      for (let frame = 0; frame < output.length; frame++) {
+        let sample = 0;
+        if (queued > 1) {
+          const nextIndex = (readIndex + 1) % ring.length;
+          sample = ring[readIndex] + (ring[nextIndex] - ring[readIndex]) * fractionalIndex;
+          fractionalIndex += inputSampleRate / context.sampleRate;
+          const advance = Math.floor(fractionalIndex);
+          if (advance > 0) {
+            const consumed = Math.min(advance, queued - 1);
+            readIndex = (readIndex + consumed) % ring.length;
+            queued -= consumed;
+            fractionalIndex -= consumed;
+          }
+        }
+        for (let channel = 0; channel < channels; channel++) {
+          channelData[channel][frame] = sample;
+        }
+      }
+    };
+    node.connect(context.destination);
+    liveAudioNode = node;
+  }
+
+  while (!signal.aborted) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    pending = appendBytes(pending, value);
+
+    if (!headerRead) {
+      if (pending.length < 8) continue;
+      const signature = String.fromCharCode(...pending.subarray(0, 8));
+      if (signature !== "DPAUD001") throw new Error("Unrecognized live audio stream.");
+      pending = pending.subarray(8);
+      headerRead = true;
+      createOutputNode();
+    }
+
+    while (pending.length >= 8) {
+      const sampleRate = readLittleEndianInt(pending, 0);
+      const payloadLength = readLittleEndianInt(pending, 4);
+      if (sampleRate < 1 || payloadLength > 1048576 || payloadLength % 2 !== 0) {
+        throw new Error("Invalid live audio packet.");
+      }
+      if (pending.length < 8 + payloadLength) break;
+
+      inputSampleRate = sampleRate;
+      const samples = new Float32Array(payloadLength / 2);
+      const view = new DataView(pending.buffer, pending.byteOffset + 8, payloadLength);
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      enqueue(samples);
+      pending = pending.subarray(8 + payloadLength);
+    }
+  }
+}
+
+async function stopBrowserAudio() {
+  const abort = liveAudioAbort;
+  liveAudioAbort = null;
+  if (abort) abort.abort();
+  const reader = liveAudioReader;
+  liveAudioReader = null;
+  if (reader) {
+    try { await reader.cancel(); } catch { /* The aborted fetch may already have closed the stream. */ }
+  }
+  if (liveAudioNode) {
+    liveAudioNode.disconnect();
+    liveAudioNode.onaudioprocess = null;
+    liveAudioNode = null;
+  }
+  const context = liveAudioContext;
+  liveAudioContext = null;
+  if (context && context.state !== "closed") {
+    try { await context.close(); } catch { /* The browser may have closed the audio context already. */ }
+  }
+  document.querySelector("#listen-live-audio").textContent = "Listen in This Browser";
+  document.querySelector("#listen-live-audio").disabled =
+    !document.querySelector("#start").disabled || !document.querySelector("#live-monitor-enabled").checked;
+  document.querySelector("#live-audio-status").textContent =
+    document.querySelector("#live-monitor-enabled").checked ? "Live monitoring enabled." : "Live monitoring is off.";
+}
+
+async function startBrowserAudio() {
+  const abort = new AbortController();
+  liveAudioAbort = abort;
+  const button = document.querySelector("#listen-live-audio");
+  const status = document.querySelector("#live-audio-status");
+  let streamError = null;
+  button.textContent = "Stop Listening";
+  status.textContent = "Connecting to live audio…";
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error("This browser does not support live audio playback.");
+    liveAudioContext = new AudioContextClass();
+    await liveAudioContext.resume();
+
+    const url = new URL("api/audio/live", new URL(".", window.location.href));
+    const headers = {};
+    if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+    const response = await fetch(url, { headers, signal: abort.signal });
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(message || `HTTP ${response.status}`);
+    }
+    if (!response.body) throw new Error("This browser does not support streaming responses.");
+    liveAudioReader = response.body.getReader();
+    status.textContent = "Waiting for detected audio…";
+    await consumeLiveAudio(liveAudioReader, liveAudioContext, abort.signal);
+  } catch (error) {
+    if (!abort.signal.aborted) streamError = error.message;
+  } finally {
+    if (liveAudioAbort === abort) await stopBrowserAudio();
+  }
+  if (streamError) setMessage("#live-audio-status", streamError, true);
 }
 
 async function refreshDevices() {
@@ -160,6 +334,20 @@ document.querySelector("#start").addEventListener("click", async () => {
 });
 document.querySelector("#stop").addEventListener("click", async () => {
   await runAction("api/stop", "#message", "Stop requested.");
+});
+document.querySelector("#live-monitor-enabled").addEventListener("change", async event => {
+  const form = new URLSearchParams({ enabled: String(event.currentTarget.checked) });
+  try {
+    await request("api/audio/live-monitor", "POST", form.toString(), "application/x-www-form-urlencoded");
+    await refreshStatus();
+  } catch (error) {
+    setMessage("#live-audio-status", error.message, true);
+    await refreshStatus();
+  }
+});
+document.querySelector("#listen-live-audio").addEventListener("click", () => {
+  if (liveAudioAbort) void stopBrowserAudio();
+  else void startBrowserAudio();
 });
 
 document.querySelector("#save-devices").addEventListener("click", async () => {

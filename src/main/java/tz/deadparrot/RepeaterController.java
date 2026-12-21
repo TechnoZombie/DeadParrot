@@ -180,6 +180,14 @@ public final class RepeaterController {
         SettingsPersistence.saveSettings();
     }
 
+    public void setLiveMonitorEnabled(boolean enabled) {
+        Settings.LIVE_MONITOR_ENABLED = enabled;
+    }
+
+    public boolean isLiveMonitorEnabled() {
+        return Settings.LIVE_MONITOR_ENABLED;
+    }
+
     private void applyWebSetting(String key, boolean value) {
         switch (key) {
             case "spyMode" -> Settings.SPY_MODE = value;

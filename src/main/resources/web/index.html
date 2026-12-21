@@ -64,7 +64,23 @@
           <div class="panel-title"><span>Recording Destination</span><small>Configured on service computer</small></div>
           <div class="panel-body">
             <p class="helper no-top-margin">Recordings are saved using the service's configured destination. Use the desktop application to choose a custom folder or open the recordings folder.</p>
-            <div class="audio-note">Browser-connected audio is not available yet. The selected Java Sound devices belong to the computer running DeadParrot.</div>
+            <p class="helper">The selected Java Sound devices belong to the computer running DeadParrot.</p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Live Audio</span><small>Available while recording</small></div>
+          <div class="panel-body">
+            <label class="check">
+              <input id="live-monitor-enabled" type="checkbox">
+              Enable host monitoring and web streaming
+            </label>
+            <div class="action-row">
+              <button id="listen-live-audio" type="button" disabled>Listen in This Browser</button>
+            </div>
+            <p id="live-audio-status" class="message" role="status">
+              Live monitoring is off. Enable it, then start listening here or through the desktop output.
+            </p>
           </div>
         </section>
       </div>

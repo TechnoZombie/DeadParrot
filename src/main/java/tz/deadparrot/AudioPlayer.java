@@ -14,6 +14,8 @@ public class AudioPlayer {
     private volatile Thread audioPlayerThread;
     private final AudioDeviceManager.AudioDevice outputDevice;
     private volatile SourceDataLine activeLine;
+    private volatile SourceDataLine liveMonitorLine;
+    private boolean liveMonitorFailed;
     private volatile boolean shuttingDown;
 
 
@@ -134,6 +136,53 @@ public class AudioPlayer {
         }
     }
 
+    public synchronized void playLiveAudio(byte[] audio, int length, AudioFormat format) {
+        if (shuttingDown || liveMonitorFailed || !Settings.LIVE_MONITOR_ENABLED) {
+            return;
+        }
+        try {
+            if (liveMonitorLine == null || !liveMonitorLine.isOpen()) {
+                SourceDataLine line;
+                if (outputDevice != null) {
+                    try {
+                        Mixer mixer = AudioSystem.getMixer(outputDevice.getMixerInfo());
+                        line = (SourceDataLine) mixer.getLine(new DataLine.Info(SourceDataLine.class, format));
+                    } catch (LineUnavailableException | IllegalArgumentException e) {
+                        log.warn("Failed to open selected output device {}; falling back to system default.",
+                                outputDevice.getName(), e);
+                        line = AudioSystem.getSourceDataLine(format);
+                    }
+                } else {
+                    line = AudioSystem.getSourceDataLine(format);
+                }
+                line.open(format);
+                line.start();
+                liveMonitorLine = line;
+                log.info("Live audio monitoring started.");
+            }
+            liveMonitorLine.write(audio, 0, length);
+        } catch (LineUnavailableException | IllegalArgumentException | IllegalStateException e) {
+            log.error("Live audio monitoring failed; recording will continue without host playback.", e);
+            liveMonitorFailed = true;
+            closeLiveMonitorLine();
+        }
+    }
+
+    public synchronized void stopLiveAudio() {
+        closeLiveMonitorLine();
+        liveMonitorFailed = false;
+    }
+
+    private void closeLiveMonitorLine() {
+        SourceDataLine line = liveMonitorLine;
+        liveMonitorLine = null;
+        if (line != null && line.isOpen()) {
+            line.stop();
+            line.close();
+            log.info("Live audio monitoring stopped.");
+        }
+    }
+
     public void stopAndDelete() {
         try {
             if (audioPlayerThread != null && audioPlayerThread.isAlive()) {
@@ -160,6 +209,7 @@ public class AudioPlayer {
 
     public void shutdown() {
         shuttingDown = true;
+        stopLiveAudio();
         SourceDataLine line = activeLine;
         if (line != null) {
             if (line.isRunning()) {

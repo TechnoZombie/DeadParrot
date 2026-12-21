@@ -150,6 +150,13 @@ public class AudioRecorder {
                 bos.write(buffer, 0, bytesRead);
                 totalBytesWritten += bytesRead;
 
+                if (Settings.LIVE_MONITOR_ENABLED) {
+                    audioPlayer.playLiveAudio(buffer, bytesRead, format);
+                    LiveAudioBroadcaster.getInstance().publish(buffer, bytesRead, format);
+                } else {
+                    audioPlayer.stopLiveAudio();
+                }
+
                 // Monitor audio level
                 double audioLevel = calculateAudioLevel(buffer, bytesRead, format);
 
@@ -163,6 +170,8 @@ public class AudioRecorder {
 
             // Update WAV header with actual data size
             waveWriterUtil.startUpdateWavHeader(outputFile, totalBytesWritten);
+        } finally {
+            audioPlayer.stopLiveAudio();
         }
     }
 

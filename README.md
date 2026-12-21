@@ -8,7 +8,7 @@ The project has three ways to operate:
 - **Console:** a headless, command-line repeater
 - **Web app:** a browser control panel that manages the host Java Sound repeater
 
-The GUI, console, and web app all use the same repeater controller and audio components. Browser control does not transfer microphone or playback audio to or from the browser; audio continues to run on the computer hosting DeadParrot.
+The GUI, console, and web app all use the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser while the WAV recording is being written.
 
 **Version:** 2.0.0-SNAPSHOT | **Status:** Active Development
 
@@ -104,7 +104,7 @@ The listener waits for the input level to cross the configured detection thresho
 
 ### Spy mode
 
-Spy mode records transmissions but does not play them back. Recordings are always kept. This mode is useful for silent monitoring and logging.
+Spy mode suppresses automatic playback after recording and always keeps recordings. Explicitly enabling **Live Audio Monitor** still routes captured audio to the host output and connected browsers.
 
 ### Marker mode
 
@@ -120,6 +120,7 @@ Spy mode and marker mode override and exclude each other.
 - Leading ping and periodic marker audio
 - Swing GUI with FlatLaf light/dark themes
 - Browser control with repeater state, settings, devices, tools, and live logs
+- Optional live audio monitoring through the host output or a connected browser
 - Input and output Java Sound device selection
 - Input format discovery and validation
 - Desktop, custom-directory, or local recording destinations
@@ -145,7 +146,9 @@ Authorization: Bearer <token>
 
 The web server uses HTTP and does not provide TLS. Do not expose it on an untrusted network.
 
-The browser does not access the user's microphone or receive host playback audio. It controls Java Sound devices and the repeater process on the computer running DeadParrot. Stop the repeater before changing input, output, or format selections.
+The browser does not access the user's microphone. Enable **Live Audio Monitor** in the GUI or web app to route detected audio to the host output and make it available to browser clients. In the web app, press **Listen in This Browser** to start playback; audio arrives only while a transmission is being recorded. This runtime toggle resets to off when DeadParrot restarts. Stop the repeater before changing input, output, or format selections.
+
+Remote browser audio uses the same authenticated web API as other remote controls. Remote binding requires `DEADPARROT_WEB_TOKEN`; the web server itself uses HTTP without TLS, so keep it within a trusted network or use a secure tunnel.
 
 ## Configuration
 
