@@ -507,7 +507,7 @@ public class DeadParrotGUI extends JFrame {
         outputDeviceCombo.setPreferredSize(new Dimension(250, 30));
 
         // Audio Format Label and Combo
-        JLabel formatLabel = new JLabel(GUILabels.AUDIO_FORMAT_LABEL);
+        JLabel formatLabel = new JLabel(GUILabels.INPUT_AUDIO_FORMAT_LABEL);
         audioFormatCombo = new JComboBox<>();
         audioFormatCombo.setToolTipText(GUILabels.AUDIO_FORMAT_TOOLTIP);
         audioFormatCombo.setPreferredSize(new Dimension(250, 30));
