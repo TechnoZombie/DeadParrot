@@ -8,6 +8,8 @@ The project has three ways to operate:
 - **Console:** a headless, command-line repeater
 - **Web app:** a browser control panel that manages the host Java Sound repeater
 
+For component responsibilities, runtime flows, state machines, and security boundaries, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 The GUI, console, and web app all use the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser, with or without recording.
 
 **Version:** 2.0.0-SNAPSHOT | **Status:** Active Development
