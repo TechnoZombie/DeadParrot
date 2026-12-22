@@ -52,6 +52,9 @@ public class DeadParrotGUI extends JFrame {
     private JCheckBox easterEggEnabled;
     private JCheckBox darkModeEnabled;
     private JToggleButton liveAudioMonitorEnabled;
+    private JSlider hostMonitorVolume;
+    private JLabel hostMonitorVolumeLabel;
+    private JProgressBar monitorLevel;
 
     private JLabel statusLabel;
     private JLabel recordingStatusLabel;
@@ -62,6 +65,7 @@ public class DeadParrotGUI extends JFrame {
     private final RepeaterController controller;
 
     private final Timer controllerUiTimer;
+    private final Timer monitorUiTimer;
     private State displayedControllerState = State.STOPPED;
     private GuiLogAppender guiLogAppender;
 
@@ -79,6 +83,8 @@ public class DeadParrotGUI extends JFrame {
         loadCurrentSettings();
         controllerUiTimer = new Timer(500, _ -> refreshControllerUi());
         controllerUiTimer.start();
+        monitorUiTimer = new Timer(100, _ -> refreshMonitorUi());
+        monitorUiTimer.start();
     }
 
     private void setupLookAndFeel() {
@@ -236,10 +242,68 @@ public class DeadParrotGUI extends JFrame {
         buttonPanel.add(stopButton);
         buttonPanel.add(liveAudioMonitorEnabled);
 
-        panel.add(buttonPanel, BorderLayout.NORTH);
+        JPanel monitorPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 2));
+        hostMonitorVolume = new JSlider(0, 100, controller.getHostMonitorVolume());
+        hostMonitorVolume.setPreferredSize(new Dimension(150, 30));
+        hostMonitorVolume.setToolTipText("Adjust host monitor playback without changing recordings or remote audio.");
+        hostMonitorVolume.getAccessibleContext().setAccessibleName("Host monitor volume");
+        hostMonitorVolumeLabel = new JLabel(hostMonitorVolume.getValue() + "%");
+        hostMonitorVolume.addChangeListener(_ -> {
+            controller.setHostMonitorVolume(hostMonitorVolume.getValue());
+            hostMonitorVolumeLabel.setText(hostMonitorVolume.getValue() + "%");
+        });
+        monitorLevel = new MonitorLevelBar();
+        monitorLevel.setToolTipText("Incoming signal level before monitor volume (-60 to 0 dBFS).");
+        monitorLevel.getAccessibleContext().setAccessibleName("Incoming monitor level");
+        monitorPanel.add(new JLabel("Host volume"));
+        monitorPanel.add(hostMonitorVolume);
+        monitorPanel.add(hostMonitorVolumeLabel);
+        monitorPanel.add(new JLabel("Input level  -60"));
+        monitorPanel.add(monitorLevel);
+        monitorPanel.add(new JLabel("0 dBFS"));
+
+        JPanel controls = new JPanel(new BorderLayout());
+        controls.add(buttonPanel, BorderLayout.NORTH);
+        controls.add(monitorPanel, BorderLayout.SOUTH);
+        panel.add(controls, BorderLayout.NORTH);
         panel.add(createOptionsPanel(), BorderLayout.CENTER);
 
         return panel;
+    }
+
+    private void refreshMonitorUi() {
+        monitorLevel.setValue(controller.getMonitorLevel());
+        if (!hostMonitorVolume.getValueIsAdjusting()
+                && hostMonitorVolume.getValue() != controller.getHostMonitorVolume()) {
+            hostMonitorVolume.setValue(controller.getHostMonitorVolume());
+        }
+    }
+
+    private static final class MonitorLevelBar extends JProgressBar {
+        private MonitorLevelBar() {
+            super(0, 100);
+            setPreferredSize(new Dimension(180, 16));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                int width = getWidth();
+                int height = getHeight();
+                g.setColor(getBackground().darker());
+                g.fillRect(0, 0, width, height);
+                g.setPaint(new LinearGradientPaint(0, 0, Math.max(1, width), 0,
+                        new float[]{0f, .75f, .95f, 1f},
+                        new Color[]{new Color(40, 175, 75), new Color(40, 175, 75),
+                                new Color(235, 190, 45), new Color(220, 55, 55)}));
+                g.fillRect(0, 0, width * getValue() / 100, height);
+                g.setColor(getForeground());
+                g.drawRect(0, 0, width - 1, height - 1);
+            } finally {
+                g.dispose();
+            }
+        }
     }
 
     private JPanel createOptionsPanel() {
@@ -836,6 +900,9 @@ public class DeadParrotGUI extends JFrame {
     }
 
     private void cleanup() {
+        if (monitorUiTimer != null) {
+            monitorUiTimer.stop();
+        }
         if (controllerUiTimer != null) {
             controllerUiTimer.stop();
         }

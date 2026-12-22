@@ -157,7 +157,8 @@ public class AudioPlayer {
                 liveMonitorLine = line;
                 log.info("Live audio monitoring started.");
             }
-            liveMonitorLine.write(audio, 0, length);
+            byte[] output = MonitorAudio.applyHostVolume(audio, length, format);
+            liveMonitorLine.write(output, 0, length);
         } catch (LineUnavailableException | IllegalArgumentException | IllegalStateException e) {
             log.error("Live audio monitoring failed; recording will continue without host playback.", e);
             liveMonitorFailed = true;

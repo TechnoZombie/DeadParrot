@@ -47,6 +47,23 @@
             <p id="remote-audio-help" class="visually-hidden">
               Remote plays audio in this browser as well as on the host. Host stops browser playback.
             </p>
+            <div class="monitor-audio-controls">
+              <div class="monitor-volume">
+                <label id="monitor-volume-label" for="monitor-volume">Host volume</label>
+                <input id="monitor-volume" type="range" min="0" max="100" value="100">
+                <output id="monitor-volume-value" for="monitor-volume">100%</output>
+              </div>
+              <div class="monitor-meter-label">Input level <span>(before volume)</span></div>
+              <div id="monitor-level" class="monitor-meter" role="meter" aria-label="Incoming monitor level"
+                   aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Below -60 dBFS">
+                <div id="monitor-level-fill" class="monitor-meter-fill"></div>
+              </div>
+              <div class="monitor-meter-scale" aria-hidden="true">
+                <span>-60</span><span>-40</span><span>-20</span><span>-10</span><span>0 dBFS</span>
+              </div>
+              <p id="monitor-controls-message" class="message" role="status"></p>
+              <p id="monitor-meter-message" class="message" role="status"></p>
+            </div>
             <div class="status-line">
               <span id="status-dot" class="dot"></span>
               <strong id="status">Status: CONNECTING</strong>

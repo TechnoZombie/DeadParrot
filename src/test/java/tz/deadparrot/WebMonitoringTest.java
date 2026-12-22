@@ -21,6 +21,7 @@ class WebMonitoringTest {
         int originalPort = Settings.WEB_PORT;
         String originalBind = Settings.WEB_BIND_ADDRESS;
         boolean originalMonitor = Settings.LIVE_MONITOR_ENABLED;
+        int originalVolume = MonitorAudio.hostVolume();
         try (ServerSocket socket = new ServerSocket(0)) {
             Settings.WEB_PORT = socket.getLocalPort();
         }
@@ -31,9 +32,23 @@ class WebMonitoringTest {
         String base = "http://127.0.0.1:" + Settings.WEB_PORT;
         try (WebControlServer server = new WebControlServer(controller)) {
             server.start();
+            assertEquals(200, post(client, base + "/api/audio/monitor-volume",
+                    "volume=25", "application/x-www-form-urlencoded").statusCode());
+            assertEquals(25, controller.getHostMonitorVolume());
+            assertEquals(400, post(client, base + "/api/audio/monitor-volume",
+                    "volume=101", "application/x-www-form-urlencoded").statusCode());
+            assertEquals(25, controller.getHostMonitorVolume());
             assertEquals(200, post(client, base + "/api/audio/live-monitor",
                     "enabled=true", "application/x-www-form-urlencoded").statusCode());
             awaitRunning(controller);
+            MonitorAudio.updateLevel(new byte[]{0, 64, 0, (byte) 0xc0}, 4,
+                    new AudioFormat(16000, 16, 1, true, false));
+            HttpResponse<String> meter = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/api/audio/monitor-level"))
+                            .timeout(Duration.ofSeconds(5)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, meter.statusCode());
+            assertEquals("{\"level\":90}", meter.body());
             HttpResponse<InputStream> response = client.send(
                     HttpRequest.newBuilder(URI.create(base + "/api/audio/live"))
                             .timeout(Duration.ofSeconds(5)).GET().build(),
@@ -60,6 +75,8 @@ class WebMonitoringTest {
             Settings.WEB_PORT = originalPort;
             Settings.WEB_BIND_ADDRESS = originalBind;
             Settings.LIVE_MONITOR_ENABLED = originalMonitor;
+            MonitorAudio.setHostVolume(originalVolume);
+            MonitorAudio.resetLevel();
         }
     }
 

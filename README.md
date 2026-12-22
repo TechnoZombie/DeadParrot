@@ -148,6 +148,8 @@ The web server uses HTTP and does not provide TLS. Do not expose it on an untrus
 
 Press **MONITOR** next to START and STOP in the GUI or web app to listen to detected input without recording. In the web app, switch from **Host** to **Remote** to also hear the stream in that browser; switching back stops browser playback but leaves host playback enabled. START and STOP independently enable and disable the selected repeater mode, including during a transmission; a recording contains only audio captured while that mode was enabled. Spy mode keeps the recording without replay, while standard mode replays it after the transmission ends. Marker mode remains independent of monitoring.
 
+The web app's volume slider follows the **Host/Remote** switch. Host volume is shared with the desktop control; remote volume affects only that browser. Each retains its own level, and neither changes recordings or repeater playback. Volume settings last for the current host process or browser page session, respectively. The green-to-red input meter shows the incoming RMS level from -60 to 0 dBFS before either volume control, including when muted; it is not a calibrated analog VU meter.
+
 The browser does not access the user's microphone. Monitoring resets to off when DeadParrot restarts. Stop both the repeater and monitoring before changing input, output, or format selections.
 
 Remote browser audio uses the same authenticated web API as other remote controls. Remote binding requires `DEADPARROT_WEB_TOKEN`; the web server itself uses HTTP without TLS, so keep it within a trusted network or use a secure tunnel.
@@ -224,6 +226,12 @@ Run the test suite:
 
 ```bash
 mvn test
+```
+
+With Node.js installed, run the browser control tests separately (they are not included in Maven):
+
+```powershell
+node --test src\test\web\monitor-volume.test.js
 ```
 
 Run all configured verification checks and coverage requirements:

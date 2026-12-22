@@ -185,6 +185,7 @@ public class AudioRecorder {
                 }
 
                 if (Settings.LIVE_MONITOR_ENABLED) {
+                    MonitorAudio.updateLevel(buffer, bytesRead, format);
                     audioPlayer.playLiveAudio(buffer, bytesRead, format);
                     LiveAudioBroadcaster.getInstance().publish(buffer, bytesRead, format);
                 } else {

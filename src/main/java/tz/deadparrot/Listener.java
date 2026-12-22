@@ -52,6 +52,7 @@ public class Listener extends Thread {
                 while (running) {
                     int bytesRead = line.read(buffer, 0, buffer.length);
                     if (running && bytesRead > 0) {
+                        MonitorAudio.updateLevel(buffer, bytesRead, audioFormat);
                         if (detectSound(buffer, bytesRead)) {
                             log.info(Constants.SOUND_DETECTED);
                             line.stop();

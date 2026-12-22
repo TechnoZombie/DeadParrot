@@ -213,6 +213,7 @@ public final class RepeaterController {
             processor.ensureMonitoring();
         }
         Settings.LIVE_MONITOR_ENABLED = enabled;
+        MonitorAudio.resetLevel();
         if (enabled && state != State.RUNNING) {
             startProcessor(false);
         } else if (!enabled && repeaterEnabled && state == State.RUNNING) {
@@ -224,6 +225,18 @@ public final class RepeaterController {
 
     public boolean isLiveMonitorEnabled() {
         return Settings.LIVE_MONITOR_ENABLED;
+    }
+
+    public int getHostMonitorVolume() {
+        return MonitorAudio.hostVolume();
+    }
+
+    public void setHostMonitorVolume(int volume) {
+        MonitorAudio.setHostVolume(volume);
+    }
+
+    public int getMonitorLevel() {
+        return MonitorAudio.level();
     }
 
     public synchronized boolean isRepeaterEnabled() {

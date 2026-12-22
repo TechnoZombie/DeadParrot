@@ -5,9 +5,15 @@ let liveAudioAbort = null;
 let liveAudioReader = null;
 let liveAudioContext = null;
 let liveAudioNode = null;
+let liveAudioGain = null;
 let liveAudioStopping = false;
 let liveAudioError = null;
 let audioServiceActive = false;
+let hostMonitorVolume = 100;
+let remoteMonitorVolume = 100;
+let pendingHostVolume = null;
+let hostVolumeSaving = false;
+let monitorLevelRequestPending = false;
 const messageStates = new WeakMap();
 const SUCCESS_MESSAGE_DURATION_MS = 4000;
 const optionIds = ["spyMode", "markerMode", "keepRecordings", "printSettings",
@@ -93,6 +99,10 @@ function updateStatus(status) {
   document.querySelector("#start").disabled = transitioning || repeaterEnabled;
   document.querySelector("#stop").disabled = transitioning || !repeaterEnabled;
   const liveMonitorEnabled = Boolean(status.liveMonitorEnabled);
+  if (!hostVolumeSaving && Number.isInteger(status.hostMonitorVolume)) {
+    hostMonitorVolume = status.hostMonitorVolume;
+    if (!document.querySelector("#listen-live-audio").checked) updateMonitorVolumeControl();
+  }
   const monitorButton = document.querySelector("#live-monitor-enabled");
   monitorButton.setAttribute("aria-pressed", String(liveMonitorEnabled));
   monitorButton.disabled = transitioning;
@@ -105,6 +115,10 @@ function updateStatus(status) {
   audioStatus.textContent = liveAudioError || (active && liveMonitorEnabled
     ? (liveAudioReader ? "Monitoring on host and remote." : liveAudioAbort ? "Connecting remote audio…" : "Host monitoring enabled. Select Remote to also listen here.")
     : "Live monitoring is off.");
+  if (!active || !liveMonitorEnabled) {
+    updateMonitorLevel(0);
+    setMessage("#monitor-meter-message", "");
+  }
 }
 
 async function refreshStatus() {
@@ -123,6 +137,8 @@ async function refreshStatus() {
     liveAudioError = null;
     document.querySelector("#live-audio-status").classList.remove("warning");
     document.querySelector("#live-audio-status").textContent = "Live monitoring is off.";
+    updateMonitorLevel(0);
+    setMessage("#monitor-meter-message", "");
     if (liveAudioAbort) void stopBrowserAudio();
   }
 }
@@ -164,6 +180,8 @@ async function consumeLiveAudio(reader, context, signal) {
 
   function createOutputNode() {
     node = context.createScriptProcessor(2048, 0, 2);
+    const gain = context.createGain();
+    gain.gain.value = remoteMonitorVolume / 100;
     node.onaudioprocess = event => {
       const output = event.outputBuffer;
       const channels = output.numberOfChannels;
@@ -187,8 +205,10 @@ async function consumeLiveAudio(reader, context, signal) {
         }
       }
     };
-    node.connect(context.destination);
+    node.connect(gain);
+    gain.connect(context.destination);
     liveAudioNode = node;
+    liveAudioGain = gain;
   }
 
   while (!signal.aborted) {
@@ -234,16 +254,20 @@ async function stopBrowserAudio() {
   liveAudioReader = null;
   const node = liveAudioNode;
   liveAudioNode = null;
+  const gain = liveAudioGain;
+  liveAudioGain = null;
   const context = liveAudioContext;
   liveAudioContext = null;
   const listenSwitch = document.querySelector("#listen-live-audio");
   listenSwitch.checked = false;
   listenSwitch.disabled = true;
+  updateMonitorVolumeControl();
   if (abort) abort.abort();
   if (node) {
     node.disconnect();
     node.onaudioprocess = null;
   }
+  if (gain) gain.disconnect();
   if (reader) {
     try { await reader.cancel(); } catch { /* The aborted fetch may already have closed the stream. */ }
   }
@@ -378,8 +402,83 @@ document.querySelector("#live-monitor-enabled").addEventListener("click", async 
   }
 });
 document.querySelector("#listen-live-audio").addEventListener("change", event => {
-  if (event.currentTarget.checked) void startBrowserAudio();
-  else void stopBrowserAudio();
+  if (event.currentTarget.checked) {
+    updateMonitorVolumeControl();
+    void startBrowserAudio();
+  } else {
+    void stopBrowserAudio();
+  }
+});
+
+function updateMonitorVolumeControl() {
+  const remote = document.querySelector("#listen-live-audio").checked;
+  const volume = remote ? remoteMonitorVolume : hostMonitorVolume;
+  document.querySelector("#monitor-volume-label").textContent = remote ? "Remote volume" : "Host volume";
+  document.querySelector("#monitor-volume").value = volume;
+  document.querySelector("#monitor-volume-value").textContent = `${volume}%`;
+}
+
+function updateMonitorLevel(level) {
+  const value = Math.max(0, Math.min(100, level));
+  const meter = document.querySelector("#monitor-level");
+  meter.setAttribute("aria-valuenow", String(value));
+  meter.setAttribute("aria-valuetext", value === 0 ? "Below -60 dBFS" : `${Math.round(value * .6 - 60)} dBFS`);
+  document.querySelector("#monitor-level-fill").style.clipPath = `inset(0 ${100 - value}% 0 0)`;
+}
+
+async function refreshMonitorLevel() {
+  if (monitorLevelRequestPending || !audioServiceActive
+      || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true") return;
+  monitorLevelRequestPending = true;
+  try {
+    const result = await request("api/audio/monitor-level");
+    if (audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true") {
+      updateMonitorLevel(result.level);
+      setMessage("#monitor-meter-message", "");
+    }
+  } catch (error) {
+    updateMonitorLevel(0);
+    if (audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true") {
+      setMessage("#monitor-meter-message", `Monitor level unavailable: ${error.message}`, true);
+    }
+  } finally {
+    monitorLevelRequestPending = false;
+  }
+}
+
+async function saveHostMonitorVolume() {
+  if (hostVolumeSaving) return;
+  hostVolumeSaving = true;
+  let failed = false;
+  while (pendingHostVolume !== null) {
+    const volume = pendingHostVolume;
+    pendingHostVolume = null;
+    try {
+      await request("api/audio/monitor-volume", "POST", new URLSearchParams({ volume }).toString(),
+        "application/x-www-form-urlencoded");
+      setMessage("#monitor-controls-message", "");
+    } catch (error) {
+      pendingHostVolume = null;
+      setMessage("#monitor-controls-message", `Host volume not saved: ${error.message}`, true);
+      failed = true;
+      break;
+    }
+  }
+  hostVolumeSaving = false;
+  if (failed) void refreshStatus();
+}
+
+document.querySelector("#monitor-volume").addEventListener("input", event => {
+  const volume = Number(event.currentTarget.value);
+  document.querySelector("#monitor-volume-value").textContent = `${volume}%`;
+  if (document.querySelector("#listen-live-audio").checked) {
+    remoteMonitorVolume = volume;
+    if (liveAudioGain) liveAudioGain.gain.value = volume / 100;
+  } else {
+    hostMonitorVolume = volume;
+    pendingHostVolume = volume;
+    void saveHostMonitorVolume();
+  }
 });
 
 document.querySelector("#save-devices").addEventListener("click", async () => {
@@ -451,3 +550,4 @@ refreshSettings();
 refreshLogs();
 setInterval(refreshStatus, 1500);
 setInterval(refreshLogs, 2000);
+setInterval(refreshMonitorLevel, 125);

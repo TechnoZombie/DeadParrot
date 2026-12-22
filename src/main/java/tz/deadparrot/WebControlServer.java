@@ -141,6 +141,30 @@ public final class WebControlServer implements AutoCloseable {
 
             if ("GET".equals(method) && "/api/status".equals(path)) {
                 sendJson(exchange, 200, statusJson());
+            } else if ("GET".equals(method) && "/api/audio/monitor-level".equals(path)) {
+                sendJson(exchange, 200, "{\"level\":" + controller.getMonitorLevel() + "}");
+            } else if ("POST".equals(method) && "/api/audio/monitor-volume".equals(path)) {
+                String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+                if (contentType == null
+                        || !"application/x-www-form-urlencoded".equalsIgnoreCase(contentType.split(";", 2)[0].trim())) {
+                    sendText(exchange, 415, "Send a form-encoded monitor volume.");
+                    return;
+                }
+                byte[] body = exchange.getRequestBody().readNBytes(4097);
+                if (body.length > 4096) {
+                    sendText(exchange, 413, "Request body is too large.");
+                    return;
+                }
+                try {
+                    var form = parseForm(new String(body, StandardCharsets.UTF_8));
+                    if (form.size() != 1 || !form.containsKey("volume")) {
+                        throw new IllegalArgumentException("Provide one volume from 0 to 100.");
+                    }
+                    controller.setHostMonitorVolume(Integer.parseInt(form.get("volume")));
+                    sendJson(exchange, 200, "{\"hostVolume\":" + controller.getHostMonitorVolume() + "}");
+                } catch (IllegalArgumentException e) {
+                    sendText(exchange, 400, "Provide one volume from 0 to 100.");
+                }
             } else if ("GET".equals(method) && "/api/settings".equals(path)) {
                 sendJson(exchange, 200, settingsJson());
             } else if ("GET".equals(method) && "/api/logs".equals(path)) {
@@ -449,6 +473,7 @@ public final class WebControlServer implements AutoCloseable {
         String error = controller.getLastError();
         return "{\"state\":\"" + state + "\",\"active\":" + controller.isActive()
                 + ",\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled()
+                + ",\"hostMonitorVolume\":" + controller.getHostMonitorVolume()
                 + ",\"repeaterEnabled\":" + controller.isRepeaterEnabled()
                 + ",\"recordingEnabled\":" + controller.isRecordingEnabled()
                 + ",\"listening\":" + controller.isListening()
