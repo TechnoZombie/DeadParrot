@@ -204,7 +204,12 @@ public final class WebControlServer implements AutoCloseable {
                     sendText(exchange, 400, "Provide one enabled field with a true or false value.");
                     return;
                 }
-                controller.setLiveMonitorEnabled(Boolean.parseBoolean(form.get("enabled")));
+                try {
+                    controller.setLiveMonitorEnabled(Boolean.parseBoolean(form.get("enabled")));
+                } catch (IllegalStateException e) {
+                    sendText(exchange, 409, e.getMessage());
+                    return;
+                }
                 sendJson(exchange, 200,
                         "{\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled() + "}");
             } else if ("GET".equals(method) && "/api/audio/live".equals(path)) {
@@ -277,7 +282,12 @@ public final class WebControlServer implements AutoCloseable {
                     sendJson(exchange, started ? 202 : 409,
                             "{\"accepted\":" + started + ",\"state\":\"" + controller.getState() + "\"}");
                 } else {
-                    controller.stopAsync();
+                    try {
+                        controller.stopAsync();
+                    } catch (IllegalStateException e) {
+                        sendText(exchange, 409, e.getMessage());
+                        return;
+                    }
                     sendJson(exchange, 200, "{\"state\":\"" + controller.getState() + "\"}");
                 }
             } else {
@@ -439,6 +449,9 @@ public final class WebControlServer implements AutoCloseable {
         String error = controller.getLastError();
         return "{\"state\":\"" + state + "\",\"active\":" + controller.isActive()
                 + ",\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled()
+                + ",\"repeaterEnabled\":" + controller.isRepeaterEnabled()
+                + ",\"recordingEnabled\":" + controller.isRecordingEnabled()
+                + ",\"listening\":" + controller.isListening()
                 + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":true,\"error\":"
                 + (error == null ? "null" : "\"" + jsonEscape(error) + "\"") + "}";
     }

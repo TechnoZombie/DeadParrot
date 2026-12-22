@@ -73,7 +73,7 @@ public class Main {
                     return;
                 }
 
-                Runtime.getRuntime().addShutdownHook(new Thread(controller::stopAsync, "DeadParrot-Shutdown"));
+                Runtime.getRuntime().addShutdownHook(new Thread(controller::stop, "DeadParrot-Shutdown"));
 
                 if (serviceOnly) {
                     log.info("Web-control-only service ready; repeater audio is stopped until requested.");
@@ -108,7 +108,7 @@ public class Main {
                     }
 
                     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                        controller.stopAsync();
+                        controller.stop();
                         webControlServer.close();
                     }, "DeadParrot-Shutdown"));
 

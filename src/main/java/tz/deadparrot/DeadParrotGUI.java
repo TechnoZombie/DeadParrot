@@ -51,7 +51,7 @@ public class DeadParrotGUI extends JFrame {
     private JCheckBox openOSSettingsEnabled;
     private JCheckBox easterEggEnabled;
     private JCheckBox darkModeEnabled;
-    private JCheckBox liveAudioMonitorEnabled;
+    private JToggleButton liveAudioMonitorEnabled;
 
     private JLabel statusLabel;
     private JLabel recordingStatusLabel;
@@ -211,19 +211,30 @@ public class DeadParrotGUI extends JFrame {
        // startButton = new JButton("▶ START");
         startButton = new JButton(GUILabels.START_BUTTON);
         stopButton = new JButton(GUILabels.STOP_BUTTON);
+        liveAudioMonitorEnabled = new JToggleButton("MONITOR");
+        liveAudioMonitorEnabled.setToolTipText(GUILabels.LIVE_AUDIO_MONITOR_CHECKBOX_TOOLTIP);
        // stopButton.setEnabled(true);
         stopButton.setForeground(stopButtonColor);
 
         startButton.addActionListener(e -> {
-            if (!isRunning) startRepeater();
+            if (!controller.isRepeaterEnabled()) startRepeater();
         });
 
         stopButton.addActionListener(e -> {
-            if (isRunning) stopRepeater();
+            if (controller.isRepeaterEnabled()) stopRepeater();
+        });
+        liveAudioMonitorEnabled.addActionListener(e -> {
+            try {
+                controller.setLiveMonitorEnabled(liveAudioMonitorEnabled.isSelected());
+            } catch (IllegalStateException ex) {
+                logToConsole(ex.getMessage());
+            }
+            refreshControllerUi();
         });
 
         buttonPanel.add(startButton);
         buttonPanel.add(stopButton);
+        buttonPanel.add(liveAudioMonitorEnabled);
 
         panel.add(buttonPanel, BorderLayout.NORTH);
         panel.add(createOptionsPanel(), BorderLayout.CENTER);
@@ -245,7 +256,6 @@ public class DeadParrotGUI extends JFrame {
         openOSSettingsEnabled = new JCheckBox(GUILabels.OPEN_OS_RECORDING_SETTINGS_CHECKBOX);
         easterEggEnabled = new JCheckBox(GUILabels.EASTER_EGG_CHECKBOX);
         darkModeEnabled = new JCheckBox(GUILabels.DARK_MODE_CHECKBOX);
-        liveAudioMonitorEnabled = new JCheckBox(GUILabels.LIVE_AUDIO_MONITOR_CHECKBOX);
 
         spyModeEnabled.setToolTipText(GUILabels.SPY_MODE_CHECKBOX_TOOLTIP);
         markerModeEnabled.setToolTipText(GUILabels.MARKER_MODE_CHECKBOX_TOOLTIP);
@@ -255,7 +265,6 @@ public class DeadParrotGUI extends JFrame {
         openOSSettingsEnabled.setToolTipText(GUILabels.OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP);
         easterEggEnabled.setToolTipText(GUILabels.EASTER_EGG_CHECKBOX_TOOLTIP);
         darkModeEnabled.setToolTipText(GUILabels.DARK_MODE_CHECKBOX_TOOLTIP);
-        liveAudioMonitorEnabled.setToolTipText(GUILabels.LIVE_AUDIO_MONITOR_CHECKBOX_TOOLTIP);
 
         spyModeEnabled.addActionListener(e -> {
             if (updatingUI) {
@@ -327,14 +336,6 @@ public class DeadParrotGUI extends JFrame {
             logToConsole(GUILabels.LOG_DARK_MODE + Settings.DARK_MODE);
         });
 
-        liveAudioMonitorEnabled.addActionListener(e -> {
-            if (updatingUI) {
-                return;
-            }
-            controller.setLiveMonitorEnabled(liveAudioMonitorEnabled.isSelected());
-            logToConsole("Live audio monitoring: " + liveAudioMonitorEnabled.isSelected());
-        });
-
         gbc.gridx = 0;
         gbc.gridy = 0;
         panel.add(spyModeEnabled, gbc);
@@ -352,8 +353,6 @@ public class DeadParrotGUI extends JFrame {
         panel.add(openOSSettingsEnabled, gbc);
         gbc.gridx = 2;
         panel.add(easterEggEnabled, gbc);
-        gbc.gridx = 3;
-        panel.add(liveAudioMonitorEnabled, gbc);
 
 
         return panel;
@@ -731,6 +730,8 @@ public class DeadParrotGUI extends JFrame {
     private void refreshControllerUi() {
         State state = controller.getState();
         isRunning = controller.isActive();
+        boolean repeaterEnabled = controller.isRepeaterEnabled();
+        boolean transitioning = state == State.STARTING || state == State.STOPPING;
         boolean wasUpdatingUI = updatingUI;
         updatingUI = true;
         try {
@@ -739,11 +740,14 @@ public class DeadParrotGUI extends JFrame {
             updatingUI = wasUpdatingUI;
         }
         statusLabel.setText("Status: " + state);
-        startButton.setForeground(isRunning ? Color.GREEN : null);
-        stopButton.setForeground(isRunning ? null : stopButtonColor);
-        recordingStatusLabel.setText(isRunning
+        startButton.setEnabled(!transitioning && !repeaterEnabled);
+        stopButton.setEnabled(!transitioning && repeaterEnabled);
+        liveAudioMonitorEnabled.setEnabled(!transitioning);
+        startButton.setForeground(repeaterEnabled ? Color.GREEN : null);
+        stopButton.setForeground(repeaterEnabled ? null : stopButtonColor);
+        recordingStatusLabel.setText(controller.isRecordingEnabled()
                 ? GUILabels.STATUS_RECORDING_ACTIVE : GUILabels.STATUS_RECORDING_IDLE);
-        listenerStatusLabel.setText(isRunning
+        listenerStatusLabel.setText(controller.isListening()
                 ? GUILabels.STATUS_LISTENER_ACTIVE : GUILabels.STATUS_LISTENER_IDLE);
         if (state == State.FAILED
                 && displayedControllerState != State.FAILED

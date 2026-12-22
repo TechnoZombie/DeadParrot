@@ -7,7 +7,16 @@ import tz.deadparrot.utils.WaveWriterUtil;
 
 import javax.sound.sampled.*;
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.LockSupport;
 
 @Slf4j
@@ -21,12 +30,26 @@ public class AudioRecorder {
     WaveWriterUtil waveWriterUtil = new WaveWriterUtil();
     private volatile AtomicBoolean activeRecording;
     private volatile boolean shuttingDown;
+    private volatile Future<?> lastPlayback;
+    private final AtomicReference<CaptureState> captureMode;
+    private final ExecutorService playbackExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "DeadParrot-ReplayQueue");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public AudioRecorder() throws LineUnavailableException {
-        this(null, null);
+        this((AudioDeviceManager.AudioDevice) null, null);
     }
 
     public AudioRecorder(AudioDeviceManager.AudioDevice inputDevice, AudioFormat audioFormat) throws LineUnavailableException {
+        this(inputDevice, audioFormat,
+                new AtomicReference<>(new CaptureState(Settings.SPY_MODE ? CaptureMode.SPY : CaptureMode.NORMAL)));
+    }
+
+    AudioRecorder(AudioDeviceManager.AudioDevice inputDevice, AudioFormat audioFormat,
+                  AtomicReference<CaptureState> captureMode) throws LineUnavailableException {
+        this.captureMode = captureMode;
         // Determine which format to use
         AudioFormat selectedAudioFormat = java.util.Objects.requireNonNullElse(
                 audioFormat, Settings.DEFAULT_AUDIO_FORMAT);
@@ -68,11 +91,15 @@ public class AudioRecorder {
         }
     }
 
+    AudioRecorder(AtomicReference<CaptureState> captureMode, AudioPlayer audioPlayer) {
+        this.captureMode = captureMode;
+        this.audioPlayer = audioPlayer;
+    }
+
     public void record() throws LineUnavailableException {
         if (shuttingDown) {
             return;
         }
-        outputFile = FileUtils.generateOutputFile();
         recorderLine.open();
         recorderLine.start();
 
@@ -83,7 +110,7 @@ public class AudioRecorder {
 
         audioRecorderThread = new Thread(() -> {
             try {
-                recordWithMonitoring(recordingStream, outputFile, silenceDetected, recordingActive);
+                recordWithMonitoring(recordingStream, silenceDetected, recordingActive);
             } catch (IOException e) {
                 log.error(Constants.RECORDING_FAILED, e);
                 recordingActive.set(false);
@@ -92,8 +119,6 @@ public class AudioRecorder {
         audioRecorderThread.setDaemon(true);
 
         audioRecorderThread.start();
-        log.info(Constants.RECORDING_STARTED);
-
         // Wait for either timeout or silence detection
         long startTime = System.currentTimeMillis();
         while (recordingActive.get() && !silenceDetected.get()) {
@@ -119,36 +144,45 @@ public class AudioRecorder {
         recordingActive.set(false);
         stop();
 
-        // Play only if SPY_MODE is inactive
-        if (!shuttingDown && !Settings.SPY_MODE) {
-            audioPlayer.playLeadingPing();
-            audioPlayer.play(outputFile);
+        Future<?> playback = lastPlayback;
+        if (!Settings.LIVE_MONITOR_ENABLED && playback != null && !shuttingDown) {
+            try {
+                playback.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException e) {
+                log.error("Failed to replay recorded audio.", e.getCause());
+            }
         }
         activeRecording = null;
     }
 
-    private void recordWithMonitoring(AudioInputStream audioStream, File outputFile,
-                                      AtomicBoolean silenceDetected, AtomicBoolean recordingActive)
+    void recordWithMonitoring(AudioInputStream audioStream,
+                              AtomicBoolean silenceDetected, AtomicBoolean recordingActive)
             throws IOException {
 
         AudioFormat format = audioStream.getFormat();
         long lastSoundTime = System.currentTimeMillis();
-
-        // Manual recording with monitoring
-        try (FileOutputStream fos = new FileOutputStream(outputFile);
-             BufferedOutputStream bos = new BufferedOutputStream(fos)) {
-
-            // Write WAV header (simplified - you might want to use a proper WAV writer)
-            waveWriterUtil.startWriteWavHeader(bos, format);
-
+        RecordingSegment segment = null;
+        List<RecordingSegment> pendingReplay = new ArrayList<>();
+        try {
             byte[] buffer = new byte[4096];
             int bytesRead;
-            long totalBytesWritten = 0;
 
             while (recordingActive.get() && (bytesRead = audioStream.read(buffer)) != -1) {
-                // Write audio data
-                bos.write(buffer, 0, bytesRead);
-                totalBytesWritten += bytesRead;
+                CaptureState mode = captureMode.get();
+                if (segment != null && segment.state != mode) {
+                    RecordingSegment completed = segment;
+                    segment = null;
+                    finishSegment(completed, pendingReplay);
+                }
+                if (mode.mode() != CaptureMode.OFF && segment == null) {
+                    segment = new RecordingSegment(mode, format);
+                }
+                if (segment != null) {
+                    segment.output.write(buffer, 0, bytesRead);
+                    segment.bytesWritten += bytesRead;
+                }
 
                 if (Settings.LIVE_MONITOR_ENABLED) {
                     audioPlayer.playLiveAudio(buffer, bytesRead, format);
@@ -168,10 +202,97 @@ public class AudioRecorder {
                 }
             }
 
-            // Update WAV header with actual data size
-            waveWriterUtil.startUpdateWavHeader(outputFile, totalBytesWritten);
         } finally {
-            audioPlayer.stopLiveAudio();
+            try {
+                if (segment != null) {
+                    finishSegment(segment, pendingReplay);
+                }
+            } finally {
+                audioPlayer.stopLiveAudio();
+                for (RecordingSegment completed : pendingReplay) {
+                    if (!shuttingDown) {
+                        enqueuePlayback(completed);
+                    } else {
+                        deleteTemporary(completed);
+                    }
+                }
+            }
+        }
+    }
+
+    private final class RecordingSegment {
+        private final CaptureState state;
+        private final File file;
+        private final boolean keep;
+        private final BufferedOutputStream output;
+        private long bytesWritten;
+
+        private RecordingSegment(CaptureState state, AudioFormat format) throws IOException {
+            this.state = state;
+            keep = state.mode() == CaptureMode.SPY || Settings.KEEP_RECORDINGS;
+            File requested = FileUtils.generateOutputFile();
+            if (requested == null) {
+                throw new IOException("No recording destination is configured.");
+            }
+            if (keep) {
+                File candidate = requested;
+                int suffix = 1;
+                while (!candidate.createNewFile()) {
+                    String name = requested.getName();
+                    int extension = name.lastIndexOf('.');
+                    String base = extension < 0 ? name : name.substring(0, extension);
+                    String ending = extension < 0 ? "" : name.substring(extension);
+                    candidate = new File(requested.getParentFile(), base + "-" + suffix++ + ending);
+                }
+                file = candidate;
+            } else {
+                file = File.createTempFile("deadparrot-", ".wav");
+            }
+            output = new BufferedOutputStream(new FileOutputStream(file));
+            waveWriterUtil.startWriteWavHeader(output, format);
+            log.info(Constants.RECORDING_STARTED);
+        }
+    }
+
+    private void finishSegment(RecordingSegment segment, List<RecordingSegment> pendingReplay) throws IOException {
+        segment.output.close();
+        waveWriterUtil.startUpdateWavHeader(segment.file, segment.bytesWritten);
+        log.info(Constants.RECORDING_FINISHED);
+        if (segment.state.mode() == CaptureMode.NORMAL && !shuttingDown) {
+            pendingReplay.add(segment);
+        } else {
+            deleteTemporary(segment);
+        }
+    }
+
+    private void enqueuePlayback(RecordingSegment segment) {
+        FutureTask<Void> replay = new FutureTask<>(() -> {
+            try {
+                audioPlayer.playLeadingPing();
+                audioPlayer.play(segment.file);
+            } catch (RuntimeException e) {
+                log.error("Failed to replay recorded audio.", e);
+                throw e;
+            }
+            return null;
+        }) {
+            @Override
+            protected void done() {
+                deleteTemporary(segment);
+            }
+        };
+        lastPlayback = replay;
+        try {
+            playbackExecutor.execute(replay);
+        } catch (RejectedExecutionException e) {
+            replay.cancel(false);
+            log.warn("Recording replay was cancelled during shutdown.", e);
+        }
+    }
+
+    private void deleteTemporary(RecordingSegment segment) {
+        if (!segment.keep && segment.file.exists() && !segment.file.delete()) {
+            log.warn("Failed to delete temporary recording: {}", segment.file);
         }
     }
 
@@ -197,7 +318,9 @@ public class AudioRecorder {
             // 8-bit audio
             long sum = 0;
             for (int i = 0; i < bytesRead; i++) {
-                sum += Math.abs(buffer[i] - 128); // 8-bit is unsigned, center at 128
+                int sample = AudioFormat.Encoding.PCM_UNSIGNED.equals(format.getEncoding())
+                        ? (buffer[i] & 0xff) - 128 : buffer[i];
+                sum += Math.abs(sample);
             }
             return bytesRead > 0 ? (double) sum / bytesRead : 0;
         }
@@ -221,8 +344,6 @@ public class AudioRecorder {
                 audioRecorderThread.join(5000);
                 if (audioRecorderThread.isAlive()) {
                     log.warn("Recording thread did not stop within the shutdown timeout.");
-                } else {
-                    log.info(Constants.RECORDING_FINISHED);
                 }
             }
         } catch (InterruptedException e) {
@@ -259,6 +380,11 @@ public class AudioRecorder {
             Thread.currentThread().interrupt();
         }
         audioPlayer.shutdown();
+        for (Runnable pending : playbackExecutor.shutdownNow()) {
+            if (pending instanceof Future<?> future) {
+                future.cancel(false);
+            }
+        }
         delete();
     }
 

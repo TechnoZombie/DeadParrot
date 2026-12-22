@@ -27,10 +27,7 @@ public class AudioPlayer {
         this.outputDevice = outputDevice;
         AudioResourcesPreloader preloader = new AudioResourcesPreloader();
         try {
-            // Only preload leadingPing if neither marker mode nor spy mode is active
-            if (!Settings.MARKER_MODE && !Settings.SPY_MODE) {
-                leadingPing = preloader.copyLeadingPingToTemp();
-            }
+            leadingPing = preloader.copyLeadingPingToTemp();
 
             // Preload marker only if marker mode is active
             if (Settings.MARKER_MODE || Settings.PLAY_MARKER) {

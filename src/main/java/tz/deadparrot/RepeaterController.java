@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 @Slf4j
 public final class RepeaterController {
@@ -20,20 +21,40 @@ public final class RepeaterController {
     private State state = State.STOPPED;
     private Processor processor;
     private String lastError;
+    private boolean repeaterEnabled;
+    private final Supplier<Processor> processorFactory;
+
+    public RepeaterController() {
+        this(Processor::new);
+    }
+
+    RepeaterController(Supplier<Processor> processorFactory) {
+        this.processorFactory = processorFactory;
+    }
 
     public synchronized boolean start() {
-        if (state == State.STARTING || state == State.RUNNING || state == State.STOPPING) {
+        if (state == State.STARTING || state == State.STOPPING || repeaterEnabled) {
             return false;
         }
+        if (state == State.RUNNING) {
+            processor.startMode();
+            repeaterEnabled = true;
+            return true;
+        }
+        repeaterEnabled = true;
+        startProcessor(true);
+        return true;
+    }
 
-        Processor nextProcessor = new Processor();
+    private void startProcessor(boolean startRepeater) {
+        Processor nextProcessor = processorFactory.get();
         processor = nextProcessor;
         lastError = null;
         state = State.STARTING;
 
         Thread startup = new Thread(() -> {
             try {
-                nextProcessor.init();
+                nextProcessor.init(startRepeater);
                 synchronized (RepeaterController.this) {
                     if (processor == nextProcessor && state == State.STARTING) {
                         state = State.RUNNING;
@@ -46,6 +67,8 @@ public final class RepeaterController {
                 synchronized (RepeaterController.this) {
                     if (processor == nextProcessor && state != State.STOPPING) {
                         lastError = Objects.toString(e.getMessage(), e.getClass().getSimpleName());
+                        repeaterEnabled = false;
+                        Settings.LIVE_MONITOR_ENABLED = false;
                         state = State.FAILED;
                         RepeaterController.this.notifyAll();
                     }
@@ -54,7 +77,6 @@ public final class RepeaterController {
         }, "DeadParrot-Processor");
         startup.setDaemon(false);
         startup.start();
-        return true;
     }
 
     public synchronized void configureAudioDevices(String inputDeviceName, String outputDeviceName) {
@@ -180,12 +202,40 @@ public final class RepeaterController {
         SettingsPersistence.saveSettings();
     }
 
-    public void setLiveMonitorEnabled(boolean enabled) {
+    public synchronized void setLiveMonitorEnabled(boolean enabled) {
+        if (state == State.STARTING || state == State.STOPPING) {
+            throw new IllegalStateException("Wait for the current audio transition to finish.");
+        }
+        if (enabled == Settings.LIVE_MONITOR_ENABLED) {
+            return;
+        }
+        if (enabled && state == State.RUNNING) {
+            processor.ensureMonitoring();
+        }
         Settings.LIVE_MONITOR_ENABLED = enabled;
+        if (enabled && state != State.RUNNING) {
+            startProcessor(false);
+        } else if (!enabled && repeaterEnabled && state == State.RUNNING) {
+            processor.stopMonitoring();
+        } else if (!enabled && !repeaterEnabled && state == State.RUNNING) {
+            shutdownAsync();
+        }
     }
 
     public boolean isLiveMonitorEnabled() {
         return Settings.LIVE_MONITOR_ENABLED;
+    }
+
+    public synchronized boolean isRepeaterEnabled() {
+        return repeaterEnabled;
+    }
+
+    public synchronized boolean isRecordingEnabled() {
+        return processor != null && processor.isRecordingEnabled();
+    }
+
+    public synchronized boolean isListening() {
+        return processor != null && processor.isListening();
     }
 
     private void applyWebSetting(String key, boolean value) {
@@ -230,6 +280,8 @@ public final class RepeaterController {
                 return;
             }
             state = State.STOPPING;
+            repeaterEnabled = false;
+            Settings.LIVE_MONITOR_ENABLED = false;
             current = processor;
         }
 
@@ -247,12 +299,31 @@ public final class RepeaterController {
     }
 
     public void stopAsync() {
+        synchronized (this) {
+            if (state == State.STARTING || state == State.STOPPING) {
+                throw new IllegalStateException("Wait for the current audio transition to finish.");
+            }
+            if (!repeaterEnabled) {
+                return;
+            }
+            repeaterEnabled = false;
+            if (Settings.LIVE_MONITOR_ENABLED && state == State.RUNNING) {
+                processor.stopMode();
+                return;
+            }
+        }
+        shutdownAsync();
+    }
+
+    public void shutdownAsync() {
         Processor current;
         synchronized (this) {
             if (state == State.STOPPED || state == State.STOPPING) {
                 return;
             }
             state = State.STOPPING;
+            repeaterEnabled = false;
+            Settings.LIVE_MONITOR_ENABLED = false;
             current = processor;
         }
 

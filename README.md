@@ -8,7 +8,7 @@ The project has three ways to operate:
 - **Console:** a headless, command-line repeater
 - **Web app:** a browser control panel that manages the host Java Sound repeater
 
-The GUI, console, and web app all use the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser while the WAV recording is being written.
+The GUI, console, and web app all use the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser, with or without recording.
 
 **Version:** 2.0.0-SNAPSHOT | **Status:** Active Development
 
@@ -62,7 +62,7 @@ Open:
 http://127.0.0.1:8765/
 ```
 
-The page is idle until **Start** is pressed. Use **Stop** or press `Ctrl+C` to shut it down. The web panel can start and stop the repeater, change supported options and host audio devices, run audio tools, and display live console output.
+The page is idle until **START** or **MONITOR** is pressed. **STOP** stops the selected repeater mode; **MONITOR** separately starts or stops monitoring. Press `Ctrl+C` to shut down the service.
 
 ## Quick Start
 
@@ -108,7 +108,7 @@ Spy mode suppresses automatic playback after recording and always keeps recordin
 
 ### Marker mode
 
-Marker mode periodically plays the bundled marker sound instead of repeating incoming audio. It does not listen or record transmissions.
+Marker mode periodically plays the bundled marker sound instead of recording or repeating incoming audio. Monitoring can still listen to incoming audio independently.
 
 Spy mode and marker mode override and exclude each other.
 
@@ -146,7 +146,9 @@ Authorization: Bearer <token>
 
 The web server uses HTTP and does not provide TLS. Do not expose it on an untrusted network.
 
-The browser does not access the user's microphone. Enable **Live Audio Monitor** in the GUI or web app to route detected audio to the host output and make it available to browser clients. In the web app, press **Listen in This Browser** to start playback; audio arrives only while a transmission is being recorded. This runtime toggle resets to off when DeadParrot restarts. Stop the repeater before changing input, output, or format selections.
+Press **MONITOR** next to START and STOP in the GUI or web app to listen to detected input without recording. In the web app, switch from **Host** to **Remote** to also hear the stream in that browser; switching back stops browser playback but leaves host playback enabled. START and STOP independently enable and disable the selected repeater mode, including during a transmission; a recording contains only audio captured while that mode was enabled. Spy mode keeps the recording without replay, while standard mode replays it after the transmission ends. Marker mode remains independent of monitoring.
+
+The browser does not access the user's microphone. Monitoring resets to off when DeadParrot restarts. Stop both the repeater and monitoring before changing input, output, or format selections.
 
 Remote browser audio uses the same authenticated web API as other remote controls. Remote binding requires `DEADPARROT_WEB_TOKEN`; the web server itself uses HTTP without TLS, so keep it within a trusted network or use a secure tunnel.
 

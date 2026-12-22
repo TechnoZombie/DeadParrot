@@ -59,6 +59,7 @@ button:hover { border-color: var(--accent); filter: brightness(1.08); }
 button:disabled { opacity: .48; cursor: not-allowed; }
 button.primary { color: #fff; background: #3478d4; border-color: #3478d4; font-weight: 650; }
 button.danger { color: #fff; background: #a62b34; border-color: #a62b34; font-weight: 650; }
+button[aria-pressed="true"] { border-color: var(--green); color: var(--green); }
 input[type="password"], select {
   width: 100%; min-height: 36px; padding: 7px 9px;
   background: var(--input); border: 1px solid var(--border); border-radius: 4px;
@@ -83,8 +84,16 @@ input[type="password"], select {
 .panel-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--border); color: var(--text); font-weight: 650; }
 .panel-title small { font-size: 11px; font-weight: 400; color: var(--muted); }
 .panel-body { padding: 14px; }
-.control-row { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 3px 0 16px; }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 3px 0 16px; }
 .control-row button { min-width: 150px; min-height: 46px; font-size: 15px; }
+.monitor-control { display: flex; align-items: center; gap: 10px; }
+.audio-target { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 44px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.audio-switch-track { position: relative; width: 28px; height: 42px; border: 1px solid var(--border); border-radius: 14px; background: var(--input); }
+.audio-switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
+.audio-target input:checked + .audio-switch-track { border-color: var(--green); }
+.audio-target input:checked + .audio-switch-track::after { transform: translateY(14px); background: var(--green); }
+.audio-target input:focus-visible + .audio-switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
+.audio-target:has(input:disabled) { opacity: .48; cursor: not-allowed; }
 .status-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 5px; }
 .status-line strong { font-size: 13px; letter-spacing: .25px; }
 .status-description { margin-left: auto; color: var(--muted); font-size: 12px; text-align: right; }
@@ -122,6 +131,7 @@ input[type="password"], select {
   .topbar-spacer { flex-basis: 100%; height: 0; }
   .top-status { margin-left: 54px; }
   .control-row button { min-width: 0; flex: 1; }
+  .monitor-control { flex: 1 1 150px; }
   .footer { gap: 8px; padding: 6px 12px; }
   .footer span + span::before { margin-right: 8px; }
 }

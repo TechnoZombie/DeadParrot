@@ -33,13 +33,29 @@
             <div class="control-row">
               <button id="start" class="primary" type="button">▶&nbsp; START</button>
               <button id="stop" class="danger" type="button">■&nbsp; STOP</button>
+              <div class="monitor-control">
+                <button id="live-monitor-enabled" type="button" aria-pressed="false">MONITOR</button>
+                <label class="audio-target" title="Remote also plays audio in this browser; host playback continues.">
+                  <span>Host</span>
+                  <input id="listen-live-audio" class="visually-hidden" type="checkbox" role="switch"
+                         aria-label="Listen on remote device" aria-describedby="remote-audio-help" disabled>
+                  <span class="audio-switch-track" aria-hidden="true"></span>
+                  <span>Remote</span>
+                </label>
+              </div>
             </div>
+            <p id="remote-audio-help" class="visually-hidden">
+              Remote plays audio in this browser as well as on the host. Host stops browser playback.
+            </p>
             <div class="status-line">
               <span id="status-dot" class="dot"></span>
               <strong id="status">Status: CONNECTING</strong>
               <span id="status-description" class="status-description">Waiting for service</span>
             </div>
             <p id="message" class="message" role="status"></p>
+            <p id="live-audio-status" class="message" role="status">
+              MONITOR plays on the host. Select Remote to also listen here.
+            </p>
           </div>
         </section>
 
@@ -68,21 +84,6 @@
           </div>
         </section>
 
-        <section class="panel spaced-panel">
-          <div class="panel-title"><span>Live Audio</span><small>Available while recording</small></div>
-          <div class="panel-body">
-            <label class="check">
-              <input id="live-monitor-enabled" type="checkbox">
-              Enable host monitoring and web streaming
-            </label>
-            <div class="action-row">
-              <button id="listen-live-audio" type="button" disabled>Listen in This Browser</button>
-            </div>
-            <p id="live-audio-status" class="message" role="status">
-              Live monitoring is off. Enable it, then start listening here or through the desktop output.
-            </p>
-          </div>
-        </section>
       </div>
 
       <div>

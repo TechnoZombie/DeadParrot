@@ -13,6 +13,7 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.LineUnavailableException;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 public class Processor {
@@ -20,15 +21,22 @@ public class Processor {
     private Listener listener;
     private AudioMarker audioMarker;
     private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
+    private final AtomicReference<CaptureState> captureMode = new AtomicReference<>(new CaptureState(CaptureMode.OFF));
 
     public synchronized void init() {
+        init(true);
+    }
+
+    synchronized void init(boolean startRepeater) {
         if (shutdownRequested.get()) {
             return;
         }
 
         SystemUtils.detectOSandSetPaths(true);
-        applySettings();
-        if (!Settings.MARKER_MODE) {
+        if (startRepeater) {
+            startMode();
+        }
+        if (Settings.LIVE_MONITOR_ENABLED && listener == null) {
             initializeComponents();
         }
 
@@ -39,7 +47,10 @@ public class Processor {
         }
     }
 
-    private void applySettings() {
+    synchronized void startMode() {
+        if (shutdownRequested.get()) {
+            throw new IllegalStateException("The audio processor is shutting down.");
+        }
 
         if (Settings.SPY_MODE) {
             Settings.KEEP_RECORDINGS = true;
@@ -72,6 +83,46 @@ public class Processor {
         if (Settings.PRINT_SETTINGS) {
             Printer.printCurrentSettingsV2();
         }
+        if (!Settings.MARKER_MODE) {
+            if (listener == null) {
+                initializeComponents();
+            }
+            captureMode.set(new CaptureState(Settings.SPY_MODE ? CaptureMode.SPY : CaptureMode.NORMAL));
+        }
+    }
+
+    synchronized void stopMode() {
+        captureMode.set(new CaptureState(CaptureMode.OFF));
+        if (audioMarker != null) {
+            audioMarker.shutdown();
+            audioMarker = null;
+        }
+    }
+
+    synchronized void ensureMonitoring() {
+        if (shutdownRequested.get()) {
+            throw new IllegalStateException("The audio processor is shutting down.");
+        }
+        if (listener == null) {
+            initializeComponents();
+        }
+    }
+
+    synchronized void stopMonitoring() {
+        if (audioMarker != null && listener != null) {
+            audioRecorder.shutdown();
+            listener.shutdown();
+            audioRecorder = null;
+            listener = null;
+        }
+    }
+
+    boolean isRecordingEnabled() {
+        return captureMode.get().mode() != CaptureMode.OFF;
+    }
+
+    synchronized boolean isListening() {
+        return listener != null;
     }
 
     private void initializeComponents() {
@@ -96,7 +147,7 @@ public class Processor {
                 }
             }
 
-            audioRecorder = new AudioRecorder(inputDevice, selectedFormat);
+            audioRecorder = new AudioRecorder(inputDevice, selectedFormat, captureMode);
             listener = new Listener(audioRecorder, inputDevice, selectedFormat);
             listener.setDaemon(true);
             listener.start();
@@ -126,15 +177,16 @@ public class Processor {
 
     synchronized void shutdown() {
         shutdownRequested.set(true);
+        captureMode.set(new CaptureState(CaptureMode.OFF));
         log.info(Constants.SHUTTING_DOWN);
-        if (listener != null) {
-            listener.shutdown();
-        }
         if (audioMarker != null) {
             audioMarker.shutdown();
         }
         if (audioRecorder != null) {
             audioRecorder.shutdown();
+        }
+        if (listener != null) {
+            listener.shutdown();
         }
 
         logShutdownMessage();
