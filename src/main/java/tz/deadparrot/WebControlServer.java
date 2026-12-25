@@ -389,7 +389,7 @@ public final class WebControlServer implements AutoCloseable {
         }
         String requestHost = hostUri.getHost();
         int requestPort = hostUri.getPort() < 0 ? 80 : hostUri.getPort();
-        if (requestHost == null || requestPort != Settings.WEB_PORT || !allowedHost(requestHost)) {
+        if (requestHost == null || requestPort != exchange.getLocalAddress().getPort() || !allowedHost(requestHost)) {
             return false;
         }
 

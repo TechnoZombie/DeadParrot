@@ -133,7 +133,7 @@ Spy mode and marker mode override and exclude each other.
 
 ## Web Control
 
-The web server listens on `127.0.0.1:8765` by default. It can be changed in `deadparrot.settings`:
+The web server listens on `127.0.0.1:8765` by default. Change it in the GUI's **Settings** dialog or in `deadparrot.settings`, then restart the application:
 
 ```properties
 webBindAddress=127.0.0.1
@@ -167,6 +167,7 @@ Configuration is stored in `deadparrot.settings` in the application's working di
 | `keepRecordings` | Keep WAV files after playback | `true` |
 | `saveToDesktop` | Save recordings under the Desktop recordings folder | `true` |
 | `saveToCustomDir` | Save recordings to a custom directory | `false` |
+| `customRecordingsDirectory` | Custom recordings folder | Not set |
 | `darkMode` | Use the dark GUI/web theme | `true` |
 | `printSettings` | Print settings when the repeater starts | `true` |
 | `openOSRecordingSettings` | Open recording settings during startup | `false` |
@@ -176,17 +177,16 @@ Configuration is stored in `deadparrot.settings` in the application's working di
 | `selectedAudioFormat` | Selected input format | Default format |
 | `webBindAddress` | HTTP control bind address | `127.0.0.1` |
 | `webPort` | HTTP control port | `8765` |
+| `soundDetectionSensitivity` | Sound detection threshold, 0-32767 | `5000` |
+| `silenceThreshold` | Silence amplitude threshold, 0-32768 | `500` |
+| `silenceDurationMs` | Continuous silence before stopping, in milliseconds | `1500` |
+| `maxRecordingTimeMs` | Maximum recording duration, in milliseconds | `60000` |
+| `markerTime` | Marker interval, in milliseconds | `300000` |
+| `playMarker` | Preload marker audio; does not enable playback | `false` |
 
-Relevant fixed audio values are defined in `Settings.java`:
+The default audio format is PCM signed, 44.1 kHz, 16-bit, stereo. The settings above are available in the GUI's **Settings** menu. Choose a directory there to save recordings in its `Recordings` subfolder. Audio thresholds and durations apply while running; a changed marker interval applies after the current wait. The silence threshold uses the input format's sample scale (up to 128 for 8-bit, or 32768 for 16-bit). Marker preloading applies when audio components restart.
 
-- Default format: PCM signed, 44.1 kHz, 16-bit, stereo
-- Sound detection sensitivity: 5000
-- Silence threshold: 500
-- Silence duration: 1500 ms
-- Maximum recording duration: 60000 ms
-- Marker interval: 50000 ms
-
-Settings can be changed through the GUI or web interface where supported. Restart the repeater after changing operating mode or audio settings.
+Settings can be changed through the GUI or web interface where supported. Restart the repeater after changing operating mode or audio device and format settings.
 
 ## Project Structure
 

@@ -17,7 +17,7 @@ public class GUILabels {
     public static final String MARKER_MODE_CHECKBOX = "Marker Mode";
     public static final String KEEP_RECORDINGS_CHECKBOX = "Keep Recordings";
     public static final String PRINT_SETTINGS_CHECKBOX = "Print Settings on Start";
-    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX = "Open OS Recording Settings";
+    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX = "Open OS Recording settings on repeater start";
     public static final String EASTER_EGG_CHECKBOX = "Easter Egg";
     public static final String DARK_MODE_CHECKBOX = "Dark Mode";
     public static final String LIVE_AUDIO_MONITOR_CHECKBOX = "Live Audio Monitor";
@@ -27,7 +27,7 @@ public class GUILabels {
     public static final String MARKER_MODE_CHECKBOX_TOOLTIP = "Enable marker mode - only plays audio marker at set intervals.";
     public static final String KEEP_RECORDINGS_CHECKBOX_TOOLTIP = "Keep all recorded audio files permanently.";
     public static final String PRINT_SETTINGS_CHECKBOX_TOOLTIP = "Print Settings on Start";
-    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP = "Open OS sound recording settings on start.";
+    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP = "Open OS sound recording settings when the repeater starts.";
     public static final String EASTER_EGG_CHECKBOX_TOOLTIP = "Activate the Easter Egg!";
     public static final String DARK_MODE_CHECKBOX_TOOLTIP = "Enable Dark Mode for the interface.";
     public static final String LIVE_AUDIO_MONITOR_CHECKBOX_TOOLTIP =

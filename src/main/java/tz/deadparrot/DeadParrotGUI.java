@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
+import javax.swing.event.MenuEvent;
+import javax.swing.event.MenuListener;
 import java.awt.*;
 import java.awt.event.*;
 import java.time.LocalDateTime;
@@ -30,9 +32,6 @@ public class DeadParrotGUI extends JFrame {
     private JTextArea consoleOutput;
     private JButton startButton;
     private JButton stopButton;
-    private JButton saveToDesktopButton;
-    private JButton chooseDirectoryButton;
-    private JButton openDirectoryButton;
 
     // Audio Device Selection
     private JComboBox<AudioDeviceManager.AudioDevice> inputDeviceCombo;
@@ -41,16 +40,9 @@ public class DeadParrotGUI extends JFrame {
 
     private final Color stopButtonColor = new Color(155, 0, 20);
 
-    private JLabel dirOutput;
-
     private JCheckBox spyModeEnabled;
     private JCheckBox markerModeEnabled;
     private JCheckBox keepRecordingsEnabled;
-    private JCheckBox printSettingsEnabled;
-
-    private JCheckBox openOSSettingsEnabled;
-    private JCheckBox easterEggEnabled;
-    private JCheckBox darkModeEnabled;
     private JToggleButton liveAudioMonitorEnabled;
     private JSlider hostMonitorVolume;
     private JLabel hostMonitorVolumeLabel;
@@ -141,7 +133,6 @@ public class DeadParrotGUI extends JFrame {
 
         JPanel northPanel = new JPanel(new BorderLayout());
         northPanel.add(createControlPanel(), BorderLayout.NORTH);
-        northPanel.add(createDirPanel(), BorderLayout.CENTER);
         northPanel.add(createAudioSelectionPanel(), BorderLayout.SOUTH);
 
         add(northPanel, BorderLayout.NORTH);
@@ -205,8 +196,65 @@ public class DeadParrotGUI extends JFrame {
         audioToolsMenu.add(openRecordingSettingsItem);
 
         menuBar.add(audioToolsMenu);
+        menuBar.add(createSettingsMenu(() -> {
+            boolean previousDarkMode = Settings.DARK_MODE;
+            if (SettingsDialog.show(this) && previousDarkMode != Settings.DARK_MODE) {
+                setLookAndFeel(Settings.DARK_MODE);
+                updateConsoleColors(Settings.DARK_MODE);
+                logToConsole(GUILabels.LOG_DARK_MODE + Settings.DARK_MODE);
+            }
+        }));
 
         return menuBar;
+    }
+
+    static JMenu createSettingsMenu(Runnable openSettings) {
+        JMenu menu = new JMenu("Settings") {
+            @Override
+            public void setPopupMenuVisible(boolean visible) {
+                // This top-level menu opens a dialog instead of a popup menu.
+            }
+        };
+        menu.setMnemonic(KeyEvent.VK_S);
+        Runnable activate = () -> {
+            MenuSelectionManager.defaultManager().clearSelectedPath();
+            SwingUtilities.invokeLater(openSettings);
+        };
+        menu.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.ALT_DOWN_MASK), "openSettings");
+        menu.getActionMap().put("openSettings", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (menu.isEnabled()) {
+                    activate.run();
+                }
+            }
+        });
+        menu.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && menu.isEnabled()) {
+                    activate.run();
+                }
+            }
+        });
+        menu.addMenuListener(new MenuListener() {
+            @Override
+            public void menuSelected(MenuEvent e) {
+                if (!(EventQueue.getCurrentEvent() instanceof MouseEvent)) {
+                    activate.run();
+                }
+            }
+
+            @Override
+            public void menuDeselected(MenuEvent e) {
+            }
+
+            @Override
+            public void menuCanceled(MenuEvent e) {
+            }
+        });
+        return menu;
     }
 
     private JPanel createControlPanel() {
@@ -316,19 +364,10 @@ public class DeadParrotGUI extends JFrame {
         spyModeEnabled = new JCheckBox(GUILabels.SPY_MODE_CHECKBOX);
         markerModeEnabled = new JCheckBox(GUILabels.MARKER_MODE_CHECKBOX);
         keepRecordingsEnabled = new JCheckBox(GUILabels.KEEP_RECORDINGS_CHECKBOX);
-        printSettingsEnabled = new JCheckBox(GUILabels.PRINT_SETTINGS_CHECKBOX);
-        openOSSettingsEnabled = new JCheckBox(GUILabels.OPEN_OS_RECORDING_SETTINGS_CHECKBOX);
-        easterEggEnabled = new JCheckBox(GUILabels.EASTER_EGG_CHECKBOX);
-        darkModeEnabled = new JCheckBox(GUILabels.DARK_MODE_CHECKBOX);
 
         spyModeEnabled.setToolTipText(GUILabels.SPY_MODE_CHECKBOX_TOOLTIP);
         markerModeEnabled.setToolTipText(GUILabels.MARKER_MODE_CHECKBOX_TOOLTIP);
         keepRecordingsEnabled.setToolTipText(GUILabels.KEEP_RECORDINGS_CHECKBOX_TOOLTIP);
-        printSettingsEnabled.setToolTipText(GUILabels.PRINT_SETTINGS_CHECKBOX_TOOLTIP);
-
-        openOSSettingsEnabled.setToolTipText(GUILabels.OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP);
-        easterEggEnabled.setToolTipText(GUILabels.EASTER_EGG_CHECKBOX_TOOLTIP);
-        darkModeEnabled.setToolTipText(GUILabels.DARK_MODE_CHECKBOX_TOOLTIP);
 
         spyModeEnabled.addActionListener(e -> {
             if (updatingUI) {
@@ -361,45 +400,6 @@ public class DeadParrotGUI extends JFrame {
             logToConsole(GUILabels.LOG_KEEP_RECORDINGS + Settings.KEEP_RECORDINGS);
         });
 
-        printSettingsEnabled.addActionListener(e -> {
-            if (updatingUI) {
-                return;
-            }
-            updateSettings();
-
-            logToConsole(GUILabels.LOG_PRINT_SETTINGS_ON_START + Settings.PRINT_SETTINGS);
-        });
-
-        openOSSettingsEnabled.addActionListener(e -> {
-            if (updatingUI) {
-                return;
-            }
-            updateSettings();
-
-            logToConsole(GUILabels.LOG_OPEN_OS_SETTINGS + Settings.OPEN_OS_RECORDING_SETTINGS);
-        });
-
-        easterEggEnabled.addActionListener(e -> {
-            if (updatingUI) {
-                return;
-            }
-            updateSettings();
-
-            logToConsole(GUILabels.LOG_EASTER_EGG + Settings.EASTER_EGG);
-        });
-
-        darkModeEnabled.addActionListener(e -> {
-            if (updatingUI) {
-                return;
-            }
-            updateSettings();
-
-            setLookAndFeel(Settings.DARK_MODE);
-            updateConsoleColors(Settings.DARK_MODE);
-
-            logToConsole(GUILabels.LOG_DARK_MODE + Settings.DARK_MODE);
-        });
-
         gbc.gridx = 0;
         gbc.gridy = 0;
         panel.add(spyModeEnabled, gbc);
@@ -407,97 +407,6 @@ public class DeadParrotGUI extends JFrame {
         panel.add(markerModeEnabled, gbc);
         gbc.gridx = 2;
         panel.add(keepRecordingsEnabled, gbc);
-        gbc.gridx = 3;
-        panel.add(printSettingsEnabled, gbc);
-
-        gbc.gridx = 0;
-        gbc.gridy = 1;
-        panel.add(darkModeEnabled, gbc);
-        gbc.gridx = 1;
-        panel.add(openOSSettingsEnabled, gbc);
-        gbc.gridx = 2;
-        panel.add(easterEggEnabled, gbc);
-
-
-        return panel;
-    }
-
-    private JPanel createDirPanel() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(new TitledBorder(GUILabels.DIRECTORY_PANEL_TITLE));
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 10, 10, 10);
-        gbc.anchor = GridBagConstraints.WEST;
-        saveToDesktopButton = new JButton(GUILabels.SAVE_TO_DESKTOP_BUTTON);
-        saveToDesktopButton.setToolTipText(GUILabels.SAVE_TO_DESKTOP_BUTTON_TOOLTIP);
-
-        saveToDesktopButton.addActionListener(e -> {
-
-            Settings.SAVE_RECORDINGS_TO_DESKTOP = true;
-            Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = false;
-
-            FileUtils.verifyAndCreateOutputFolder(Settings.OUTPUT_DESKTOP_FOLDER_PATH);
-
-            refreshSettingsUIState();
-
-            logToConsole(GUILabels.LOG_SAVING_RECORDINGS_TO_DESKTOP);
-        });
-
-        chooseDirectoryButton = new JButton(GUILabels.CHOOSE_DIRECTORY_BUTTON);
-
-        chooseDirectoryButton.setToolTipText(GUILabels.CHOOSE_DIRECTORY_BUTTON_TOOLTIP);
-
-        chooseDirectoryButton.addActionListener(e -> {
-
-            JFileChooser chooser = new JFileChooser();
-
-            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-
-            int returnVal = chooser.showOpenDialog(this);
-
-            if (returnVal == JFileChooser.APPROVE_OPTION) {
-
-                String selectedDirectory = chooser.getSelectedFile().getAbsolutePath() + Constants.CUSTOM_RECORDINGS_DIRECTORY_PREFIX;
-
-                FileUtils.verifyAndCreateOutputFolder(selectedDirectory);
-
-                Settings.CUSTOM_RECORDINGS_DIRECTORY = selectedDirectory;
-
-                Settings.SAVE_RECORDINGS_TO_DESKTOP = false;
-                Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = true;
-
-                refreshSettingsUIState();
-
-                logToConsole(GUILabels.LOG_SAVING_RECORDINGS_TO + selectedDirectory);
-            }
-        });
-
-        openDirectoryButton = new JButton(GUILabels.OPEN_DIRECTORY_BUTTON);
-
-        openDirectoryButton.setToolTipText(GUILabels.OPEN_DIRECTORY_BUTTON_TOOLTIP);
-
-        refreshSettingsUIState();
-
-        openDirectoryButton.addActionListener(e -> FileUtils.openDestinationFolder());
-
-        dirOutput = new JLabel(GUILabels.DIR_NOT_SET);
-        dirOutput.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        gbc.gridx = 0;
-        gbc.gridy = 0;
-        panel.add(saveToDesktopButton, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridy = 0;
-        panel.add(chooseDirectoryButton, gbc);
-
-        gbc.gridx = 2;
-        gbc.gridy = 0;
-        panel.add(openDirectoryButton, gbc);
-
-        gbc.gridx = 3;
-        gbc.gridy = 0;
-        panel.add(dirOutput, gbc);
-
         return panel;
     }
 
@@ -844,12 +753,6 @@ public class DeadParrotGUI extends JFrame {
         spyModeEnabled.setSelected(Settings.SPY_MODE);
         markerModeEnabled.setSelected(Settings.MARKER_MODE);
         keepRecordingsEnabled.setSelected(Settings.KEEP_RECORDINGS);
-        printSettingsEnabled.setSelected(Settings.PRINT_SETTINGS);
-        openOSSettingsEnabled.setSelected(Settings.OPEN_OS_RECORDING_SETTINGS);
-
-        easterEggEnabled.setSelected(Settings.EASTER_EGG);
-        darkModeEnabled.setSelected(Settings.DARK_MODE);
-
         refreshSettingsUIState();
 
         setLookAndFeel(Settings.DARK_MODE);
@@ -872,14 +775,6 @@ public class DeadParrotGUI extends JFrame {
 
         Settings.MARKER_MODE = markerModeEnabled.isSelected();
         Settings.KEEP_RECORDINGS = keepRecordingsEnabled.isSelected();
-
-        Settings.OPEN_OS_RECORDING_SETTINGS = openOSSettingsEnabled.isSelected();
-
-        Settings.EASTER_EGG = easterEggEnabled.isSelected();
-
-        Settings.DARK_MODE = darkModeEnabled.isSelected();
-
-        Settings.PRINT_SETTINGS = printSettingsEnabled.isSelected();
 
         // Update audio device selections
         if (inputDeviceCombo != null && inputDeviceCombo.getSelectedItem() != null) {
@@ -969,26 +864,6 @@ public class DeadParrotGUI extends JFrame {
             if (spyMode) {
                 keepRecordingsEnabled.setSelected(true);
                 markerModeEnabled.setSelected(false);
-            }
-
-            saveToDesktopButton.setEnabled(!Settings.SAVE_RECORDINGS_TO_DESKTOP);
-
-            chooseDirectoryButton.setEnabled(true);
-
-            boolean hasValidOutputDirectory = (Settings.SAVE_RECORDINGS_TO_DESKTOP && Settings.OUTPUT_DESKTOP_FOLDER_PATH != null) || (Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR && Settings.CUSTOM_RECORDINGS_DIRECTORY != null);
-
-            openDirectoryButton.setEnabled(hasValidOutputDirectory);
-
-            if (hasValidOutputDirectory && dirOutput != null) {
-
-                if (Settings.SAVE_RECORDINGS_TO_DESKTOP) {
-
-                    dirOutput.setText(GUILabels.DIR_DESKTOP);
-
-                } else if (Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR) {
-
-                    dirOutput.setText(GUILabels.DIR + SystemUtils.shortenPath(Settings.CUSTOM_RECORDINGS_DIRECTORY, 40));
-                }
             }
 
         } finally {

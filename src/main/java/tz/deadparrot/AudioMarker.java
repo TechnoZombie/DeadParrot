@@ -15,7 +15,7 @@ public class AudioMarker {
         markerThread = new Thread(() -> {
             int procCounter = 0;
             log.info(Constants.RUNNING_IN_MARKER_MODE);
-            log.info(Settings.MARKER_ENABLED);
+            log.info("Marker is enabled at {}ms interval", Settings.MARKER_TIME);
             player = new AudioPlayer();
 
             while (running && !Thread.currentThread().isInterrupted()) {

@@ -32,6 +32,12 @@ class WebMonitoringTest {
         String base = "http://127.0.0.1:" + Settings.WEB_PORT;
         try (WebControlServer server = new WebControlServer(controller)) {
             server.start();
+            Settings.WEB_PORT = Settings.WEB_PORT == 65535 ? 65534 : Settings.WEB_PORT + 1;
+            HttpResponse<String> originalPortResponse = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/")).timeout(Duration.ofSeconds(5)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, originalPortResponse.statusCode());
+            Settings.WEB_PORT = URI.create(base).getPort();
             assertEquals(200, post(client, base + "/api/audio/monitor-volume",
                     "volume=25", "application/x-www-form-urlencoded").statusCode());
             assertEquals(25, controller.getHostMonitorVolume());
