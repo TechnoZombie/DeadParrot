@@ -78,6 +78,7 @@ input[type="password"], input[type="number"], select {
 .dot.failed { background: var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 18%, transparent); }
 .menubar { display: flex; gap: 2px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px 5px 0 0; background: var(--panel); }
 .menubar button { min-height: 30px; padding: 4px 10px; border-color: transparent; background: transparent; color: var(--muted); }
+.menu-message { margin-left: auto; align-self: center; min-width: 0; color: var(--muted); font-size: 12px; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
 .panel { min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); overflow: hidden; }
 .spaced-panel { margin-top: 12px; }

@@ -24,6 +24,7 @@
       <button id="playback-settings" type="button" title="Open playback settings on the service computer">Open Playback Settings</button>
       <button id="recording-settings" type="button" title="Open recording settings on the service computer">Open Recording Settings</button>
       <button id="open-settings" type="button">Settings</button>
+      <span id="tools-message" class="menu-message" role="status"></span>
     </nav>
 
     <div class="grid">
@@ -78,7 +79,7 @@
         </section>
 
         <section class="panel spaced-panel">
-          <div class="panel-title"><span>Options</span><small>Saved to deadparrot.settings</small></div>
+          <div class="panel-title"><span>Operation Modes</span><small>Saved to deadparrot.settings</small></div>
           <div class="panel-body">
             <div class="option-grid">
               <label class="check"><input id="spyMode" type="checkbox"> Spy Mode</label>
@@ -103,18 +104,6 @@
             </div>
             <div class="action-row"><button id="save-devices" type="button">Save Audio Selection</button></div>
             <p id="device-message" class="message" role="status">Only formats supported by both selected devices are shown. Stop the repeater before saving changes.</p>
-          </div>
-        </section>
-
-        <section class="panel spaced-panel">
-          <div class="panel-title"><span>Audio Controls</span><small>Actions run on the service host</small></div>
-          <div class="panel-body">
-            <div class="action-row no-top-margin">
-              <button id="probe-secondary" type="button">Run Audio Probe</button>
-              <button id="playback-secondary" type="button">Playback Settings</button>
-              <button id="recording-secondary" type="button">Recording Settings</button>
-            </div>
-            <p id="tools-message" class="message" role="status"></p>
           </div>
         </section>
 

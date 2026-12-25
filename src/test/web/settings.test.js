@@ -7,6 +7,15 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "..", "..", "main", "resources", "web", "app.js"), "utf8");
 const startup = source.lastIndexOf("\nrefreshStatus();");
 
+test("audio controls appear only in the top menu", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "main", "resources", "web", "index.html"), "utf8");
+  assert.doesNotMatch(html, />Audio Controls</);
+  assert.doesNotMatch(html, /id="(?:probe|playback|recording)-secondary"/);
+  assert.match(html, /id="probe"/);
+  assert.match(html, /id="playback-settings"/);
+  assert.match(html, /id="recording-settings"/);
+});
+
 function createPage() {
   const elements = new Map();
   const posts = [];

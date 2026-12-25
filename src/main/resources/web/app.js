@@ -589,19 +589,10 @@ document.querySelector("#settings-form").addEventListener("submit", async event 
 document.querySelector("#probe").addEventListener("click", () => {
   runAction("api/audio/probe", "#tools-message", "Audio probe started; see Console Output.");
 });
-document.querySelector("#probe-secondary").addEventListener("click", () => {
-  runAction("api/audio/probe", "#tools-message", "Audio probe started; see Console Output.");
-});
 document.querySelector("#playback-settings").addEventListener("click", () => {
   runAction("api/audio/playback-settings", "#tools-message", "Playback settings opened on the service computer.");
 });
-document.querySelector("#playback-secondary").addEventListener("click", () => {
-  runAction("api/audio/playback-settings", "#tools-message", "Playback settings opened on the service computer.");
-});
 document.querySelector("#recording-settings").addEventListener("click", () => {
-  runAction("api/audio/recording-settings", "#tools-message", "Recording settings opened on the service computer.");
-});
-document.querySelector("#recording-secondary").addEventListener("click", () => {
   runAction("api/audio/recording-settings", "#tools-message", "Recording settings opened on the service computer.");
 });
 
