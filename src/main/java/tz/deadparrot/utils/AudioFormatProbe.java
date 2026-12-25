@@ -49,15 +49,10 @@ public class AudioFormatProbe {
             }
         }
 
-        try {
-            Mixer defaultMixer = AudioSystem.getMixer(null);
-            discoveredInputFormats.put(DEFAULT_DEVICE,
-                    probeMixer(defaultMixer, "System default input", TargetDataLine.class));
-            discoveredOutputFormats.put(DEFAULT_DEVICE,
-                    probeMixer(defaultMixer, "System default output", SourceDataLine.class));
-        } catch (RuntimeException e) {
-            log.warn("Unable to probe the system default audio device: {}", e.getMessage());
-        }
+        discoveredInputFormats.put(DEFAULT_DEVICE,
+                probeDefaultLines("System default input", TargetDataLine.class));
+        discoveredOutputFormats.put(DEFAULT_DEVICE,
+                probeDefaultLines("System default output", SourceDataLine.class));
 
         supportedInputFormats = immutableCopy(discoveredInputFormats);
         supportedOutputFormats = immutableCopy(discoveredOutputFormats);
@@ -86,6 +81,46 @@ public class AudioFormatProbe {
         Map<String, List<AudioFormat>> copy = new LinkedHashMap<>();
         formats.forEach((name, supported) -> copy.put(name, List.copyOf(supported)));
         return Collections.unmodifiableMap(copy);
+    }
+
+    static List<AudioFormat> probeDefaultLines(
+            String lineName, Class<? extends DataLine> lineClass) {
+        List<AudioFormat> formats = new ArrayList<>();
+        List<String> formatLabels = new ArrayList<>();
+        for (AudioFormat format : AudioDeviceManager.getCommonFormats()) {
+            DataLine line = null;
+            try {
+                DataLine.Info formatInfo = new DataLine.Info(lineClass, format);
+                if (!AudioSystem.isLineSupported(formatInfo)) {
+                    continue;
+                }
+                line = (DataLine) AudioSystem.getLine(formatInfo);
+                if (line instanceof TargetDataLine targetLine) {
+                    targetLine.open(format);
+                } else if (line instanceof SourceDataLine sourceLine) {
+                    sourceLine.open(format);
+                } else {
+                    continue;
+                }
+                String formatLabel = AudioDeviceManager.formatToString(format);
+                if (!formatLabels.contains(formatLabel)) {
+                    formats.add(format);
+                    formatLabels.add(formatLabel);
+                }
+                log.info("Supported audio format on {}: {}", lineName, format);
+            } catch (Exception e) {
+                log.debug("Audio format {} not supported on {}: {}", format, lineName, e.getMessage());
+            } finally {
+                if (line != null && line.isOpen()) {
+                    try {
+                        line.close();
+                    } catch (RuntimeException e) {
+                        log.warn("Unable to close default audio line for {}: {}", lineName, e.getMessage());
+                    }
+                }
+            }
+        }
+        return List.copyOf(formats);
     }
 
     private static List<AudioFormat> probeMixer(
