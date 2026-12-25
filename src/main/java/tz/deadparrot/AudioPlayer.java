@@ -8,6 +8,7 @@ import javax.sound.sampled.*;
 import java.io.*;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
 
 @Slf4j
 public class AudioPlayer {
@@ -18,6 +19,9 @@ public class AudioPlayer {
     private volatile SourceDataLine activeLine;
     private volatile SourceDataLine liveMonitorLine;
     private boolean liveMonitorFailed;
+    private boolean liveMonitorSuspended;
+    private long liveMonitorGeneration;
+    private final Object livePlaybackLock = new Object();
     private volatile boolean shuttingDown;
 
 
@@ -140,54 +144,101 @@ public class AudioPlayer {
     }
 
     public void playLiveAudio(byte[] audio, int length, AudioFormat format) {
-        SourceDataLine line = null;
-        try {
+        synchronized (livePlaybackLock) {
+            SourceDataLine line;
+            long generation;
+            boolean published;
             synchronized (this) {
-                if (shuttingDown || liveMonitorFailed || !Settings.LIVE_MONITOR_ENABLED) {
+                if (shuttingDown || liveMonitorSuspended || liveMonitorFailed || !Settings.LIVE_MONITOR_ENABLED) {
                     return;
                 }
-                if (liveMonitorLine == null || !liveMonitorLine.isOpen()) {
-                    liveMonitorLine = null;
-                    SourceDataLine openedLine;
-                    if (outputDevice != null) {
-                        try {
-                            Mixer mixer = AudioSystem.getMixer(outputDevice.getMixerInfo());
-                            openedLine = (SourceDataLine) mixer.getLine(new DataLine.Info(SourceDataLine.class, format));
-                        } catch (LineUnavailableException | IllegalArgumentException e) {
-                            log.warn("Failed to open selected output device {}; falling back to system default.",
-                                    outputDevice.getName(), e);
-                            openedLine = AudioSystem.getSourceDataLine(format);
+                line = liveMonitorLine;
+                generation = liveMonitorGeneration;
+                published = line != null;
+            }
+            try {
+                if (line == null || !line.isOpen()) {
+                    synchronized (this) {
+                        if (shuttingDown || liveMonitorSuspended || generation != liveMonitorGeneration) {
+                            return;
                         }
-                    } else {
-                        openedLine = AudioSystem.getSourceDataLine(format);
                     }
-                    openedLine.open(format);
-                    openedLine.start();
-                    liveMonitorLine = openedLine;
-                    if (shuttingDown) {
-                        closeLiveMonitorLine();
+                    line = createLiveMonitorLine(format);
+                    published = false;
+                    synchronized (this) {
+                        if (shuttingDown || liveMonitorSuspended || generation != liveMonitorGeneration) {
+                            return;
+                        }
+                    }
+                    line.open(format);
+                    line.start();
+                    boolean installed;
+                    synchronized (this) {
+                        installed = !shuttingDown && !liveMonitorSuspended && generation == liveMonitorGeneration;
+                        if (installed) {
+                            liveMonitorLine = line;
+                            published = true;
+                        }
+                    }
+                    if (!installed) {
+                        closeLiveMonitorLine(line);
                         return;
                     }
                     log.info("Live audio monitoring started.");
                 }
-                line = liveMonitorLine;
-            }
-            byte[] output = MonitorAudio.applyHostVolume(audio, length, format);
-            line.write(output, 0, length);
-        } catch (LineUnavailableException | IllegalArgumentException | IllegalStateException e) {
-            synchronized (this) {
-                if (!shuttingDown && liveMonitorLine == line) {
+                byte[] output = MonitorAudio.applyHostVolume(audio, length, format);
+                line.write(output, 0, length);
+            } catch (LineUnavailableException | IllegalArgumentException | IllegalStateException e) {
+                boolean closeLine = !published;
+                synchronized (this) {
+                    if (generation == liveMonitorGeneration) {
+                        liveMonitorFailed = true;
+                        liveMonitorLine = null;
+                        closeLine = true;
+                    }
+                }
+                if (closeLine) {
+                    closeLiveMonitorLine(line);
+                }
+                if (!shuttingDown) {
                     log.error("Live audio monitoring failed; recording will continue without host playback.", e);
-                    liveMonitorFailed = true;
-                    closeLiveMonitorLine();
                 }
             }
         }
     }
 
+    SourceDataLine createLiveMonitorLine(AudioFormat format) throws LineUnavailableException {
+        if (outputDevice != null) {
+            try {
+                Mixer mixer = AudioSystem.getMixer(outputDevice.getMixerInfo());
+                return (SourceDataLine) mixer.getLine(new DataLine.Info(SourceDataLine.class, format));
+            } catch (LineUnavailableException | IllegalArgumentException e) {
+                log.warn("Failed to open selected output device {}; falling back to system default.",
+                        outputDevice.getName(), e);
+            }
+        }
+        return AudioSystem.getSourceDataLine(format);
+    }
+
+    synchronized void resumeLiveAudio(BooleanSupplier canResume) {
+        if (!shuttingDown && canResume.getAsBoolean()) {
+            liveMonitorSuspended = false;
+        }
+    }
+
+    void suspendLiveAudio() {
+        stopLiveAudio(true);
+    }
+
     public void stopLiveAudio() {
+        stopLiveAudio(false);
+    }
+
+    private void stopLiveAudio(boolean suspend) {
         SourceDataLine line;
         synchronized (this) {
+            liveMonitorSuspended |= suspend;
+            liveMonitorGeneration++;
             line = liveMonitorLine;
             liveMonitorLine = null;
             liveMonitorFailed = false;
@@ -195,14 +246,8 @@ public class AudioPlayer {
         closeLiveMonitorLine(line);
     }
 
-    private void closeLiveMonitorLine() {
-        SourceDataLine line = liveMonitorLine;
-        liveMonitorLine = null;
-        closeLiveMonitorLine(line);
-    }
-
     private void closeLiveMonitorLine(SourceDataLine line) {
-        if (line != null) {
+        if (line != null && line.isOpen()) {
             line.close();
             log.info("Live audio monitoring stopped.");
         }
@@ -234,10 +279,7 @@ public class AudioPlayer {
 
     public void shutdown() {
         shuttingDown = true;
-        SourceDataLine monitorLine = liveMonitorLine;
-        if (monitorLine != null) {
-            monitorLine.close();
-        }
+        stopLiveAudio();
         SourceDataLine line = activeLine;
         if (line != null) {
             if (line.isRunning()) {
