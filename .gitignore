@@ -48,5 +48,6 @@ buildNumber.properties
 .classpath
 *.psd
 deadparrot.settings
+deadparrot-marker-uploads/
 /.github/agents/
 /.github/instructions/

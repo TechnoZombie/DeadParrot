@@ -3,16 +3,22 @@ package tz.deadparrot;
 import lombok.extern.slf4j.Slf4j;
 import tz.deadparrot.utils.AudioDeviceManager;
 import tz.deadparrot.utils.AudioFormatProbe;
+import tz.deadparrot.utils.AudioResourcesPreloader;
 import tz.deadparrot.utils.SettingsPersistence;
 import tz.deadparrot.utils.SoundSettingsOpener;
 import tz.deadparrot.utils.SystemUtils;
 import tz.deadparrot.utils.State;
 
 import javax.sound.sampled.AudioFormat;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 @Slf4j
@@ -23,13 +29,21 @@ public final class RepeaterController {
     private String lastError;
     private boolean repeaterEnabled;
     private final Supplier<Processor> processorFactory;
+    private final BooleanSupplier settingsSaver;
+    private final Path markerUploadDirectory;
 
     public RepeaterController() {
         this(Processor::new);
     }
 
     RepeaterController(Supplier<Processor> processorFactory) {
+        this(processorFactory, SettingsPersistence::saveSettings, Path.of("deadparrot-marker-uploads"));
+    }
+
+    RepeaterController(Supplier<Processor> processorFactory, BooleanSupplier settingsSaver, Path markerUploadDirectory) {
         this.processorFactory = processorFactory;
+        this.settingsSaver = settingsSaver;
+        this.markerUploadDirectory = markerUploadDirectory;
     }
 
     public synchronized boolean start() {
@@ -182,24 +196,93 @@ public final class RepeaterController {
     public synchronized void configureWebSettings(Map<String, String> values) {
         Set<String> allowedKeys = Set.of(
                 "spyMode", "markerMode", "keepRecordings", "printSettings",
-                "openOSRecordingSettings", "easterEgg", "darkMode");
+                "openOSRecordingSettings", "easterEgg", "darkMode", "soundDetectionSensitivity",
+                "silenceThreshold", "silenceDurationMs", "maxRecordingTimeMs", "markerTime",
+                "playMarker", "markerAudio");
         if (values.isEmpty() || !allowedKeys.containsAll(values.keySet())) {
             throw new IllegalArgumentException("Unsupported or missing setting.");
         }
 
-        for (String value : values.values()) {
+        Set<String> booleanKeys = Set.of("spyMode", "markerMode", "keepRecordings", "printSettings",
+                "openOSRecordingSettings", "easterEgg", "darkMode", "playMarker");
+        for (String key : booleanKeys) {
+            if (!values.containsKey(key)) continue;
+            String value = values.get(key);
             if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
                 throw new IllegalArgumentException("Settings must be true or false.");
             }
         }
 
-        values.forEach((key, value) -> applyWebSetting(key, Boolean.parseBoolean(value)));
+        int sensitivity = webInt(values, "soundDetectionSensitivity", Settings.SOUND_DETECTION_SENSITIVITY, 0, 32767);
+        int threshold = webInt(values, "silenceThreshold", Settings.SILENCE_THRESHOLD, 0, 32768);
+        int silence = webInt(values, "silenceDurationMs", Settings.SILENCE_DURATION_MS, 1, Integer.MAX_VALUE);
+        int recording = webInt(values, "maxRecordingTimeMs", Settings.MAX_RECORDING_TIME_MS, 1, Integer.MAX_VALUE);
+        int markerTime = webInt(values, "markerTime", Settings.MARKER_TIME, 1, Integer.MAX_VALUE);
+
+        String marker = Settings.CUSTOM_MARKER_FILE;
+        if (values.containsKey("markerAudio")) {
+            String encoded = values.get("markerAudio");
+            if (encoded.isEmpty()) {
+                marker = null;
+            } else {
+                byte[] audio;
+                try {
+                    audio = Base64.getUrlDecoder().decode(encoded);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("Invalid marker audio encoding.", e);
+                }
+                if (audio.length == 0 || audio.length > 10 * 1024 * 1024) {
+                    throw new IllegalArgumentException("Marker WAV must be at most 10 MiB.");
+                }
+                Path uploaded = null;
+                try {
+                    Path directory = markerUploadDirectory.toAbsolutePath();
+                    Files.createDirectories(directory);
+                    uploaded = Files.createTempFile(directory, "marker-", ".wav");
+                    Files.write(uploaded, audio);
+                    AudioResourcesPreloader.validateMarker(uploaded);
+                    marker = uploaded.toString();
+                } catch (IOException e) {
+                    if (uploaded != null) {
+                        try {
+                            Files.deleteIfExists(uploaded);
+                        } catch (IOException cleanup) {
+                            log.warn("Failed to remove invalid uploaded marker {}.", uploaded, cleanup);
+                        }
+                    }
+                    throw new IllegalArgumentException("Could not save marker WAV: " + e.getMessage(), e);
+                }
+            }
+        }
+
+        for (String key : booleanKeys) {
+            if (values.containsKey(key)) applyWebSetting(key, Boolean.parseBoolean(values.get(key)));
+        }
+        Settings.SOUND_DETECTION_SENSITIVITY = sensitivity;
+        Settings.SILENCE_THRESHOLD = threshold;
+        Settings.SILENCE_DURATION_MS = silence;
+        Settings.MAX_RECORDING_TIME_MS = recording;
+        Settings.MARKER_TIME = markerTime;
+        Settings.CUSTOM_MARKER_FILE = marker;
 
         if (Settings.SPY_MODE) {
             Settings.MARKER_MODE = false;
             Settings.KEEP_RECORDINGS = true;
         }
-        SettingsPersistence.saveSettings();
+        if (!settingsSaver.getAsBoolean()) {
+            throw new IllegalStateException("Settings changed in memory but could not be saved.");
+        }
+    }
+
+    private int webInt(Map<String, String> values, String key, int current, int min, int max) {
+        if (!values.containsKey(key)) return current;
+        try {
+            int value = Integer.parseInt(values.get(key));
+            if (value >= min && value <= max) return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid value for " + key + ".", e);
+        }
+        throw new IllegalArgumentException("Invalid value for " + key + ".");
     }
 
     public synchronized void setLiveMonitorEnabled(boolean enabled) {
@@ -260,6 +343,7 @@ public final class RepeaterController {
             case "openOSRecordingSettings" -> Settings.OPEN_OS_RECORDING_SETTINGS = value;
             case "easterEgg" -> Settings.EASTER_EGG = value;
             case "darkMode" -> Settings.DARK_MODE = value;
+            case "playMarker" -> Settings.PLAY_MARKER = value;
             default -> throw new IllegalArgumentException("Unsupported setting: " + key);
         }
     }

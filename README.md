@@ -180,12 +180,14 @@ Configuration is stored in `deadparrot.settings` in the application's working di
 | `soundDetectionSensitivity` | Sound detection threshold, 0-32767 | `5000` |
 | `silenceThreshold` | Silence amplitude threshold, 0-32768 | `500` |
 | `silenceDurationMs` | Continuous silence before stopping, in milliseconds | `1500` |
-| `maxRecordingTimeMs` | Maximum recording duration, in milliseconds | `60000` |
+| `maxRecordingTimeMs` | Maximum recording duration, in milliseconds | `180000` |
 | `markerTime` | Marker interval, in milliseconds | `300000` |
 | `customMarkerFile` | Path to an uncompressed PCM WAV marker file on the host | Bundled marker |
 | `playMarker` | Preload marker audio; does not enable playback | `false` |
 
 The default audio format is PCM signed, 44.1 kHz, 16-bit, stereo. The settings above are available in the GUI's **Settings** menu. Choose a directory there to save recordings in its `Recordings` subfolder. Audio thresholds and durations apply while running; a changed marker interval applies after the current wait. The silence threshold uses the input format's sample scale (up to 128 for 8-bit, or 32768 for 16-bit). Marker preloading applies when audio components restart.
+
+The browser's **Settings** dialog exposes these settings except the web bind address and port. Recording destinations remain configurable only in the desktop app. A browser can upload a PCM WAV marker of up to 10 MiB; uploads are stored in `deadparrot-marker-uploads` in the service working directory and retained when replaced or reset to the bundled marker.
 
 Settings can be changed through the GUI or web interface where supported. Restart the repeater after changing operating mode or audio device and format settings.
 

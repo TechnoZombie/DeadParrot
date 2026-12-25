@@ -14,10 +14,13 @@ let remoteMonitorVolume = 100;
 let pendingHostVolume = null;
 let hostVolumeSaving = false;
 let monitorLevelRequestPending = false;
+let settingsSaving = false;
 const messageStates = new WeakMap();
 const SUCCESS_MESSAGE_DURATION_MS = 4000;
-const optionIds = ["spyMode", "markerMode", "keepRecordings", "printSettings",
-  "openOSRecordingSettings", "easterEgg", "darkMode"];
+const optionIds = ["spyMode", "markerMode", "keepRecordings"];
+const settingsBooleanIds = ["printSettings", "darkMode", "openOSRecordingSettings", "easterEgg", "playMarker"];
+const settingsNumberIds = ["soundDetectionSensitivity", "silenceThreshold", "silenceDurationMs",
+  "maxRecordingTimeMs", "markerTime"];
 
 async function request(path, method = "GET", body = null, contentType = null) {
   const headers = {};
@@ -508,6 +511,78 @@ document.querySelector("#save-options").addEventListener("click", async () => {
       false, SUCCESS_MESSAGE_DURATION_MS);
     await refreshLogs();
   } catch (error) { setMessage("#options-message", error.message, true); }
+});
+
+document.querySelector("#open-settings").addEventListener("click", async event => {
+  event.currentTarget.disabled = true;
+  try {
+    const current = await request("api/settings");
+    for (const id of settingsBooleanIds) document.querySelector(`#${id}`).checked = current[id];
+    for (const id of settingsNumberIds) document.querySelector(`#${id}`).value = current[id];
+    for (const id of [...settingsBooleanIds, ...settingsNumberIds]) {
+      const value = current.defaults[id];
+      document.querySelector(`[data-default="${id}"]`).textContent =
+        `Default: ${typeof value === "boolean" ? (value ? "on" : "off") : value}`;
+    }
+    document.querySelector("#recording-destination").textContent = current.recordingDestination;
+    document.querySelector("#marker-audio-status").textContent = current.customMarker ? "Custom sound" : "Bundled sound";
+    document.querySelector("#marker-file").value = "";
+    document.querySelector("#marker-default").checked = false;
+    setMessage("#settings-message", "");
+    document.querySelector("#settings-dialog").showModal();
+  } catch (error) { setMessage("#options-message", error.message, true); }
+  finally { event.currentTarget.disabled = false; }
+});
+
+document.querySelector("#marker-file").addEventListener("change", () => {
+  if (document.querySelector("#marker-file").files.length) document.querySelector("#marker-default").checked = false;
+});
+document.querySelector("#marker-default").addEventListener("change", event => {
+  if (event.currentTarget.checked) document.querySelector("#marker-file").value = "";
+});
+document.querySelector("#cancel-settings").addEventListener("click", () => {
+  document.querySelector("#settings-dialog").close();
+});
+document.querySelector("#settings-dialog").addEventListener("cancel", event => {
+  if (settingsSaving) event.preventDefault();
+});
+document.querySelector("#settings-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const values = {};
+  for (const id of settingsBooleanIds) values[id] = String(document.querySelector(`#${id}`).checked);
+  for (const id of settingsNumberIds) values[id] = document.querySelector(`#${id}`).value;
+  const file = document.querySelector("#marker-file").files[0];
+  if (file && file.size > 10 * 1024 * 1024) {
+    setMessage("#settings-message", "Marker WAV must be at most 10 MiB.", true);
+    return;
+  }
+  const saveButton = formElement.querySelector('button[type="submit"]');
+  settingsSaving = true;
+  saveButton.disabled = true;
+  document.querySelector("#cancel-settings").disabled = true;
+  try {
+    if (file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      values.markerAudio = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      if (!values.markerAudio) throw new Error("Select a non-empty PCM WAV file.");
+    } else if (document.querySelector("#marker-default").checked) {
+      values.markerAudio = "";
+    }
+    await request("api/settings", "POST", new URLSearchParams(values).toString(), "application/x-www-form-urlencoded");
+    document.querySelector("#settings-dialog").close();
+    await refreshSettings();
+    setMessage("#options-message", "Settings saved.", false, SUCCESS_MESSAGE_DURATION_MS);
+  } catch (error) { setMessage("#settings-message", error.message, true); }
+  finally {
+    settingsSaving = false;
+    saveButton.disabled = false;
+    document.querySelector("#cancel-settings").disabled = false;
+  }
 });
 
 document.querySelector("#probe").addEventListener("click", () => {

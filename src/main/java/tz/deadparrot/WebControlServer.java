@@ -192,9 +192,10 @@ public final class WebControlServer implements AutoCloseable {
                     sendText(exchange, 415, "Send form-encoded settings.");
                     return;
                 }
-                byte[] body = exchange.getRequestBody().readNBytes(4097);
-                if (body.length > 4096) {
-                    sendText(exchange, 413, "Request body is too large.");
+                int maxSettingsBytes = 15 * 1024 * 1024;
+                byte[] body = exchange.getRequestBody().readNBytes(maxSettingsBytes + 1);
+                if (body.length > maxSettingsBytes) {
+                    sendText(exchange, 413, "Settings request is too large.");
                     return;
                 }
                 try {
@@ -511,7 +512,26 @@ public final class WebControlServer implements AutoCloseable {
                 + ",\"printSettings\":" + Settings.PRINT_SETTINGS
                 + ",\"openOSRecordingSettings\":" + Settings.OPEN_OS_RECORDING_SETTINGS
                 + ",\"easterEgg\":" + Settings.EASTER_EGG
-                + ",\"darkMode\":" + Settings.DARK_MODE + "}";
+                + ",\"darkMode\":" + Settings.DARK_MODE
+                + ",\"soundDetectionSensitivity\":" + Settings.SOUND_DETECTION_SENSITIVITY
+                + ",\"silenceThreshold\":" + Settings.SILENCE_THRESHOLD
+                + ",\"silenceDurationMs\":" + Settings.SILENCE_DURATION_MS
+                + ",\"maxRecordingTimeMs\":" + Settings.MAX_RECORDING_TIME_MS
+                + ",\"markerTime\":" + Settings.MARKER_TIME
+                + ",\"playMarker\":" + Settings.PLAY_MARKER
+                + ",\"customMarker\":" + (Settings.CUSTOM_MARKER_FILE != null)
+                + ",\"recordingDestination\":\"" + (Settings.SAVE_RECORDINGS_TO_DESKTOP ? "Desktop"
+                    : Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR ? "Custom folder" : "Not set") + "\""
+                + ",\"defaults\":{\"printSettings\":" + Settings.DEFAULT_PRINT_SETTINGS
+                + ",\"darkMode\":" + Settings.DEFAULT_DARK_MODE
+                + ",\"easterEgg\":" + Settings.DEFAULT_EASTER_EGG
+                + ",\"openOSRecordingSettings\":" + Settings.DEFAULT_OPEN_OS_RECORDING_SETTINGS
+                + ",\"soundDetectionSensitivity\":" + Settings.DEFAULT_SOUND_DETECTION_SENSITIVITY
+                + ",\"silenceThreshold\":" + Settings.DEFAULT_SILENCE_THRESHOLD
+                + ",\"silenceDurationMs\":" + Settings.DEFAULT_SILENCE_DURATION_MS
+                + ",\"maxRecordingTimeMs\":" + Settings.DEFAULT_MAX_RECORDING_TIME_MS
+                + ",\"markerTime\":" + Settings.DEFAULT_MARKER_TIME
+                + ",\"playMarker\":" + Settings.DEFAULT_PLAY_MARKER + "}}";
     }
 
     private String logsJson() {

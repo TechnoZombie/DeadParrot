@@ -60,7 +60,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 button.primary { color: #fff; background: #3478d4; border-color: #3478d4; font-weight: 650; }
 button.danger { color: #fff; background: #a62b34; border-color: #a62b34; font-weight: 650; }
 button[aria-pressed="true"] { border-color: var(--green); color: var(--green); }
-input[type="password"], select {
+input[type="password"], input[type="number"], select {
   width: 100%; min-height: 36px; padding: 7px 9px;
   background: var(--input); border: 1px solid var(--border); border-radius: 4px;
 }
@@ -140,6 +140,14 @@ input[type="password"], select {
 .footer span + span::before { content: "|"; margin-right: 16px; color: var(--border); }
 .footer-spacer { flex: 1; }
 .audio-note { padding: 9px 10px; background: var(--panel-raised); border-left: 3px solid var(--amber); color: var(--muted); font-size: 12px; line-height: 1.45; }
+dialog { width: min(690px, calc(100% - 24px)); max-height: 90vh; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); }
+dialog::backdrop { background: #000a; }
+dialog h2 { margin: 0 0 12px; }
+dialog fieldset { margin: 10px 0; border: 1px solid var(--border); border-radius: 4px; }
+dialog legend { font-weight: 650; }
+dialog small { color: var(--muted); }
+.settings-field { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(100px, 160px) auto; align-items: center; gap: 8px; margin: 6px 0; }
+.menubar { flex-wrap: wrap; }
 @media (max-width: 760px) {
   .app { padding: 12px 12px 54px; }
   .grid { grid-template-columns: 1fr; }
@@ -152,6 +160,7 @@ input[type="password"], select {
   .footer span + span::before { margin-right: 8px; }
 }
 @media (max-width: 420px) {
+  .settings-field { grid-template-columns: 1fr; }
   .option-grid { grid-template-columns: 1fr; }
   .status-description { display: none; }
   .brand h1 { font-size: 18px; }
