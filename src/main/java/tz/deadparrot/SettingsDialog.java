@@ -7,6 +7,8 @@ import tz.deadparrot.utils.SystemUtils;
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
@@ -14,10 +16,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.ParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 final class SettingsDialog extends JPanel {
     private final List<JSpinner> spinners = new ArrayList<>();
+    private final Set<JComponent> edited = new HashSet<>();
     private final JTextField address = new JTextField(Settings.WEB_BIND_ADDRESS, 18);
     private final JTextField port = new JTextField(String.valueOf(Settings.WEB_PORT), 5);
     private final JCheckBox preloadMarker = new JCheckBox("Preload marker audio", Settings.PLAY_MARKER);
@@ -124,18 +129,46 @@ final class SettingsDialog extends JPanel {
         refreshMarkerFile();
         addField(marker, "Marker audio:", markerFileControls, "bundled sound");
         addNote(marker, "PCM WAV only. Preload does not enable playback; audio changes apply on restart.");
+
+        for (JSpinner spinner : spinners) {
+            spinner.addChangeListener(e -> edited.add(spinner));
+            trackText(((JSpinner.DefaultEditor) spinner.getEditor()).getTextField(), spinner);
+        }
+        trackText(address, address);
+        trackText(port, port);
+        for (JCheckBox box : List.of(preloadMarker, printSettings, darkMode, easterEgg, openOsSettings)) {
+            box.addItemListener(e -> edited.add(box));
+        }
     }
 
-    static boolean show(Component parent) {
-        SettingsDialog dialog = new SettingsDialog();
+    private void trackText(JTextField text, JComponent field) {
+        text.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) { edited.add(field); }
+            @Override
+            public void removeUpdate(DocumentEvent e) { edited.add(field); }
+            @Override
+            public void changedUpdate(DocumentEvent e) { edited.add(field); }
+        });
+    }
+
+    static boolean show(Component parent, RepeaterController controller) {
+        SettingsDialog dialog;
+        synchronized (controller) {
+            dialog = new SettingsDialog();
+        }
         JScrollPane scroll = new JScrollPane(dialog);
         scroll.setPreferredSize(new Dimension(690, 500));
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         while (JOptionPane.showConfirmDialog(parent, scroll, "Settings",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             try {
-                dialog.apply();
-                if (!SettingsPersistence.saveSettings()) {
+                boolean saved;
+                synchronized (controller) {
+                    dialog.apply();
+                    saved = SettingsPersistence.saveSettings();
+                }
+                if (!saved) {
                     JOptionPane.showMessageDialog(parent, "Settings changed in memory but could not be saved.",
                             "Settings not saved", JOptionPane.ERROR_MESSAGE);
                 }
@@ -175,22 +208,27 @@ final class SettingsDialog extends JPanel {
             Files.createDirectories(Path.of(selectedDirectory()));
         }
 
-        Settings.SAVE_RECORDINGS_TO_DESKTOP = saveToDesktop;
-        Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = saveToCustomDir;
-        Settings.CUSTOM_RECORDINGS_DIRECTORY = customDirectory;
-        Settings.PRINT_SETTINGS = printSettings.isSelected();
-        Settings.DARK_MODE = darkMode.isSelected();
-        Settings.EASTER_EGG = easterEgg.isSelected();
-        Settings.OPEN_OS_RECORDING_SETTINGS = openOsSettings.isSelected();
-        Settings.WEB_BIND_ADDRESS = address.getText().trim();
-        Settings.WEB_PORT = webPort;
-        Settings.SOUND_DETECTION_SENSITIVITY = (int) sensitivity.getValue();
-        Settings.SILENCE_THRESHOLD = (int) silenceThreshold.getValue();
-        Settings.SILENCE_DURATION_MS = (int) silenceDuration.getValue();
-        Settings.MAX_RECORDING_TIME_MS = (int) recordingDuration.getValue();
-        Settings.MARKER_TIME = (int) markerInterval.getValue();
-        Settings.PLAY_MARKER = preloadMarker.isSelected();
-        Settings.CUSTOM_MARKER_FILE = markerFile;
+        if (directoryChanged) {
+            Settings.SAVE_RECORDINGS_TO_DESKTOP = saveToDesktop;
+            Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR = saveToCustomDir;
+            Settings.CUSTOM_RECORDINGS_DIRECTORY = customDirectory;
+        }
+        if (edited.contains(printSettings)) Settings.PRINT_SETTINGS = printSettings.isSelected();
+        if (edited.contains(darkMode)) Settings.DARK_MODE = darkMode.isSelected();
+        if (edited.contains(easterEgg)) Settings.EASTER_EGG = easterEgg.isSelected();
+        if (edited.contains(openOsSettings)) Settings.OPEN_OS_RECORDING_SETTINGS = openOsSettings.isSelected();
+        if (edited.contains(address)) Settings.WEB_BIND_ADDRESS = address.getText().trim();
+        if (edited.contains(port)) Settings.WEB_PORT = webPort;
+        if (edited.contains(sensitivity)) Settings.SOUND_DETECTION_SENSITIVITY = (int) sensitivity.getValue();
+        if (edited.contains(silenceThreshold)) Settings.SILENCE_THRESHOLD = (int) silenceThreshold.getValue();
+        if (edited.contains(silenceDuration)) Settings.SILENCE_DURATION_MS = (int) silenceDuration.getValue();
+        if (edited.contains(recordingDuration)) Settings.MAX_RECORDING_TIME_MS = (int) recordingDuration.getValue();
+        if (edited.contains(markerInterval)) Settings.MARKER_TIME = (int) markerInterval.getValue();
+        if (edited.contains(preloadMarker)) Settings.PLAY_MARKER = preloadMarker.isSelected();
+        if (markerFileChanged) Settings.CUSTOM_MARKER_FILE = markerFile;
+        edited.clear();
+        directoryChanged = false;
+        markerFileChanged = false;
     }
 
     void selectMarkerFile(Path file) {

@@ -26,7 +26,9 @@ import javax.sound.sampled.AudioFormat;
 @Slf4j
 public class DeadParrotGUI extends JFrame {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final String DEFAULT_FORMAT = "Default Format";
     private boolean updatingUI = false;
+    private volatile boolean audioDevicesLoaded;
 
     // GUI components
     private JTextArea consoleOutput;
@@ -55,6 +57,7 @@ public class DeadParrotGUI extends JFrame {
     // Runtime state
     private boolean isRunning = false;
     private final RepeaterController controller;
+    private final Runnable saveSettings;
 
     private final Timer controllerUiTimer;
     private final Timer monitorUiTimer;
@@ -66,8 +69,13 @@ public class DeadParrotGUI extends JFrame {
     }
 
     public DeadParrotGUI(RepeaterController controller) {
+        this(controller, true, SettingsPersistence::saveSettings);
+    }
+
+    DeadParrotGUI(RepeaterController controller, boolean loadSettings, Runnable saveSettings) {
         this.controller = controller;
-        SettingsPersistence.loadSettings();
+        this.saveSettings = saveSettings;
+        if (loadSettings) SettingsPersistence.loadSettings();
         SystemUtils.detectOSandSetPaths(false);
         setupLookAndFeel();
         initializeGUI();
@@ -159,28 +167,7 @@ public class DeadParrotGUI extends JFrame {
 
         JMenuItem runAudioProbeItem = new JMenuItem("Run Audio Probe");
         runAudioProbeItem.setToolTipText(GUILabels.AUDIO_PROBE_BUTTON_TOOLTIP);
-        runAudioProbeItem.addActionListener(e -> {
-            if (isRunning) {
-                log.info(GUILabels.LOG_STOP_BEFORE_RUNNING);
-                return;
-            }
-
-            runAudioProbeItem.setEnabled(false);
-            log.info(GUILabels.LOG_AUDIO_PROBE_RUNNING);
-
-            new Thread(() -> {
-                try {
-                    AudioFormatProbe.probeAudioFormats();
-                    log.info(GUILabels.LOG_AUDIO_PROBE_COMPLETED);
-                } finally {
-                    SwingUtilities.invokeLater(() -> {
-                        refreshAudioFormatDropdown();
-                        updateSettings();
-                        runAudioProbeItem.setEnabled(true);
-                    });
-                }
-            }, "AudioProbeThread").start();
-        });
+        runAudioProbeItem.addActionListener(e -> runAudioProbe(runAudioProbeItem));
 
         JMenuItem openPlaybackSettingsItem = new JMenuItem("Open Playback Settings");
         openPlaybackSettingsItem.setToolTipText(GUILabels.OPEN_PLAYBACK_SETTINGS_BUTTON_TOOLTIP);
@@ -198,7 +185,7 @@ public class DeadParrotGUI extends JFrame {
         menuBar.add(audioToolsMenu);
         menuBar.add(createSettingsMenu(() -> {
             boolean previousDarkMode = Settings.DARK_MODE;
-            if (SettingsDialog.show(this) && previousDarkMode != Settings.DARK_MODE) {
+            if (SettingsDialog.show(this, controller) && previousDarkMode != Settings.DARK_MODE) {
                 setLookAndFeel(Settings.DARK_MODE);
                 updateConsoleColors(Settings.DARK_MODE);
                 logToConsole(GUILabels.LOG_DARK_MODE + Settings.DARK_MODE);
@@ -373,7 +360,15 @@ public class DeadParrotGUI extends JFrame {
             if (updatingUI) {
                 return;
             }
-            updateSettings();
+            synchronized (controller) {
+                Settings.SPY_MODE = spyModeEnabled.isSelected();
+                if (Settings.SPY_MODE) {
+                    Settings.MARKER_MODE = false;
+                    Settings.KEEP_RECORDINGS = true;
+                }
+                saveSettings.run();
+                refreshSharedSettings();
+            }
 
             if (Settings.SPY_MODE) {
                 logToConsole(Constants.SPY_MODE_ENABLED);
@@ -386,7 +381,13 @@ public class DeadParrotGUI extends JFrame {
             if (updatingUI) {
                 return;
             }
-            updateSettings();
+            synchronized (controller) {
+                if (!Settings.SPY_MODE) {
+                    Settings.MARKER_MODE = markerModeEnabled.isSelected();
+                    saveSettings.run();
+                }
+                refreshSharedSettings();
+            }
 
             logToConsole(GUILabels.LOG_MARKER_MODE + Settings.MARKER_MODE);
         });
@@ -395,7 +396,13 @@ public class DeadParrotGUI extends JFrame {
             if (updatingUI) {
                 return;
             }
-            updateSettings();
+            synchronized (controller) {
+                if (!Settings.SPY_MODE) {
+                    Settings.KEEP_RECORDINGS = keepRecordingsEnabled.isSelected();
+                    saveSettings.run();
+                }
+                refreshSharedSettings();
+            }
 
             logToConsole(GUILabels.LOG_KEEP_RECORDINGS + Settings.KEEP_RECORDINGS);
         });
@@ -422,31 +429,7 @@ public class DeadParrotGUI extends JFrame {
         openPlaybackSettingsButton.setToolTipText(GUILabels.OPEN_PLAYBACK_SETTINGS_BUTTON_TOOLTIP);
         openRecordingSettingsButton.setToolTipText(GUILabels.OPEN_RECORDING_SETTINGS_BUTTON_TOOLTIP);
 
-        runAudioProbeButton.addActionListener(e -> {
-
-            if (isRunning) {
-                log.info(GUILabels.LOG_STOP_BEFORE_RUNNING);
-                return;
-            }
-
-            runAudioProbeButton.setEnabled(false);
-
-            log.info(GUILabels.LOG_AUDIO_PROBE_RUNNING);
-
-            new Thread(() -> {
-                try {
-                    AudioFormatProbe.probeAudioFormats();
-                    log.info(GUILabels.LOG_AUDIO_PROBE_COMPLETED);
-
-                } finally {
-                    SwingUtilities.invokeLater(() -> {
-                        refreshAudioFormatDropdown();
-                        updateSettings();
-                        runAudioProbeButton.setEnabled(true);
-                    });
-                }
-            }, "AudioProbeThread").start();
-        });
+        runAudioProbeButton.addActionListener(e -> runAudioProbe(runAudioProbeButton));
 
         openPlaybackSettingsButton.addActionListener(e -> SoundSettingsOpener.openPlaybackSettings());
 
@@ -457,6 +440,43 @@ public class DeadParrotGUI extends JFrame {
         panel.add(openRecordingSettingsButton);
 
         return panel;
+    }
+
+    private void runAudioProbe(AbstractButton button) {
+        button.setEnabled(false);
+        try {
+            if (!controller.runAudioProbe(() -> {
+                try {
+                    synchronized (controller) {
+                        normalizeProbedAudioFormat();
+                    }
+                } finally {
+                    SwingUtilities.invokeLater(() -> {
+                        refreshSharedSettings();
+                        button.setEnabled(true);
+                        log.info(GUILabels.LOG_AUDIO_PROBE_COMPLETED);
+                    });
+                }
+            })) {
+                button.setEnabled(true);
+                logToConsole("Audio probe unavailable while audio is active or another probe is running.");
+                return;
+            }
+            log.info(GUILabels.LOG_AUDIO_PROBE_RUNNING);
+        } catch (RuntimeException | Error ex) {
+            button.setEnabled(true);
+            throw ex;
+        }
+    }
+
+    private void normalizeProbedAudioFormat() {
+        if (!audioDevicesLoaded || controller.isAudioProbeRunning() || Settings.SELECTED_AUDIO_FORMAT == null) return;
+        if (AudioFormatProbe.getCompatibleFormats(Settings.SELECTED_INPUT_DEVICE, Settings.SELECTED_OUTPUT_DEVICE)
+                .stream().map(AudioDeviceManager::formatToString)
+                .noneMatch(Settings.SELECTED_AUDIO_FORMAT::equals)) {
+            Settings.SELECTED_AUDIO_FORMAT = null;
+            saveSettings.run();
+        }
     }
 
     private JPanel createAudioSelectionPanel() {
@@ -489,16 +509,14 @@ public class DeadParrotGUI extends JFrame {
             if (!updatingUI) {
                 logToConsole(GUILabels.LOG_INPUT_DEVICE_CHANGED +
                     (inputDeviceCombo.getSelectedItem() != null ? inputDeviceCombo.getSelectedItem().toString() : "Default"));
-                refreshAudioFormatDropdown();
-                updateSettings();
+                updateDeviceSelection(true);
             }
         });
 
         // Add listener for output device changes
         outputDeviceCombo.addActionListener(e -> {
             if (!updatingUI) {
-                refreshAudioFormatDropdown();
-                updateSettings();
+                updateDeviceSelection(false);
                 logToConsole(GUILabels.LOG_OUTPUT_DEVICE_CHANGED +
                     (outputDeviceCombo.getSelectedItem() != null ? outputDeviceCombo.getSelectedItem().toString() : "Default"));
             }
@@ -507,7 +525,25 @@ public class DeadParrotGUI extends JFrame {
         // Add listener for format changes
         audioFormatCombo.addActionListener(e -> {
             if (!updatingUI) {
-                updateSettings();
+                String chosenFormat = selectedAudioFormat(audioFormatCombo);
+                synchronized (controller) {
+                    if (controller.isAudioProbeRunning()) {
+                        refreshSharedSettings();
+                        return;
+                    }
+                    boolean wasUpdatingUI = updatingUI;
+                    updatingUI = true;
+                    try {
+                        selectDevice(inputDeviceCombo, Settings.SELECTED_INPUT_DEVICE);
+                        selectDevice(outputDeviceCombo, Settings.SELECTED_OUTPUT_DEVICE);
+                        populateFormats(audioFormatCombo, selectedDevice(inputDeviceCombo),
+                                selectedDevice(outputDeviceCombo), chosenFormat);
+                    } finally {
+                        updatingUI = wasUpdatingUI;
+                    }
+                    Settings.SELECTED_AUDIO_FORMAT = selectedAudioFormat(audioFormatCombo);
+                    saveSettings.run();
+                }
                 logToConsole(GUILabels.LOG_AUDIO_FORMAT_CHANGED +
                     (audioFormatCombo.getSelectedItem() != null ? audioFormatCombo.getSelectedItem().toString() : "Default"));
             }
@@ -533,9 +569,7 @@ public class DeadParrotGUI extends JFrame {
         panel.add(audioFormatCombo, gbc);
 
         // Load devices in background
-        new Thread(
-                () -> SwingUtilities.invokeLater(this::loadAudioDevices),
-                "AudioDeviceLoader").start();
+        SwingUtilities.invokeLater(this::loadAudioDevices);
 
         return panel;
     }
@@ -561,63 +595,109 @@ public class DeadParrotGUI extends JFrame {
                 outputDeviceCombo.addItem(device);
             }
 
-            // Select saved devices if available
-            if (Settings.SELECTED_INPUT_DEVICE != null) {
-                for (int i = 0; i < inputDeviceCombo.getItemCount(); i++) {
-                    AudioDeviceManager.AudioDevice device = inputDeviceCombo.getItemAt(i);
-                    if (device.getName().equals(Settings.SELECTED_INPUT_DEVICE)) {
-                        inputDeviceCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
-            }
-
-            if (Settings.SELECTED_OUTPUT_DEVICE != null) {
-                for (int i = 0; i < outputDeviceCombo.getItemCount(); i++) {
-                    AudioDeviceManager.AudioDevice device = outputDeviceCombo.getItemAt(i);
-                    if (device.getName().equals(Settings.SELECTED_OUTPUT_DEVICE)) {
-                        outputDeviceCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
-            }
-
-            // Load formats for selected input device
-            refreshAudioFormatDropdown();
+            audioDevicesLoaded = true;
+            refreshSharedSettings();
         } finally {
             updatingUI = false;
         }
-        updateSettings();
         logToConsole(GUILabels.LOG_DEVICES_LOADED);
     }
 
     private void refreshAudioFormatDropdown() {
+        boolean wasUpdatingUI = updatingUI;
         updatingUI = true;
         try {
-            audioFormatCombo.removeAllItems();
-
-            AudioDeviceManager.AudioDevice selectedDevice = (AudioDeviceManager.AudioDevice) inputDeviceCombo.getSelectedItem();
-
-            java.util.List<AudioFormat> formats =
-                    AudioDeviceManager.getSupportedFormatsForInputDevice(selectedDevice);
-            for (AudioFormat format : formats) {
-                audioFormatCombo.addItem(AudioDeviceManager.formatToString(format));
-            }
-
-            // Select saved format if available
-            if (Settings.SELECTED_AUDIO_FORMAT != null) {
-                for (int i = 0; i < audioFormatCombo.getItemCount(); i++) {
-                    if (audioFormatCombo.getItemAt(i).equals(Settings.SELECTED_AUDIO_FORMAT)) {
-                        audioFormatCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
-            } else if (audioFormatCombo.getItemCount() > 0) {
-                audioFormatCombo.setSelectedIndex(0);
-            }
-            Settings.SELECTED_AUDIO_FORMAT = (String) audioFormatCombo.getSelectedItem();
+            populateFormats(audioFormatCombo, selectedDevice(inputDeviceCombo),
+                    selectedDevice(outputDeviceCombo), Settings.SELECTED_AUDIO_FORMAT);
         } finally {
-            updatingUI = false;
+            updatingUI = wasUpdatingUI;
+        }
+    }
+
+    static void populateFormats(JComboBox<String> combo, AudioDeviceManager.AudioDevice input,
+                                AudioDeviceManager.AudioDevice output, String selectedFormat) {
+        java.util.List<String> formats = AudioDeviceManager.getCompatibleFormats(input, output).stream()
+                .map(AudioDeviceManager::formatToString).toList();
+        boolean matches = combo.getItemCount() == formats.size() + 1
+                && DEFAULT_FORMAT.equals(combo.getItemAt(0));
+        for (int i = 0; matches && i < formats.size(); i++) {
+            matches = formats.get(i).equals(combo.getItemAt(i + 1));
+        }
+        if (!matches) {
+            combo.removeAllItems();
+            combo.addItem(DEFAULT_FORMAT);
+            for (String format : formats) {
+                combo.addItem(format);
+            }
+        }
+        for (int i = 1; i < combo.getItemCount(); i++) {
+            if (combo.getItemAt(i).equals(selectedFormat)) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+        combo.setSelectedIndex(0);
+    }
+
+    private static String selectedAudioFormat(JComboBox<String> combo) {
+        return combo.getSelectedIndex() <= 0 ? null : (String) combo.getSelectedItem();
+    }
+
+    private static AudioDeviceManager.AudioDevice selectedDevice(
+            JComboBox<AudioDeviceManager.AudioDevice> combo) {
+        return combo.getSelectedIndex() <= 0 ? null : (AudioDeviceManager.AudioDevice) combo.getSelectedItem();
+    }
+
+    private static void selectDevice(JComboBox<AudioDeviceManager.AudioDevice> combo, String name) {
+        if (combo.getItemCount() == 0) return;
+        if (name == null) {
+            combo.setSelectedIndex(0);
+            return;
+        }
+        for (int i = 1; i < combo.getItemCount(); i++) {
+            if (name.equals(combo.getItemAt(i).getName())) {
+                combo.setSelectedIndex(i);
+                return;
+            }
+        }
+        combo.addItem(new AudioDeviceManager.AudioDevice(name, null));
+        combo.setSelectedIndex(combo.getItemCount() - 1);
+    }
+
+    private void updateDeviceSelection(boolean inputChanged) {
+        synchronized (controller) {
+            if (controller.isAudioProbeRunning()) {
+                refreshSharedSettings();
+                return;
+            }
+            AudioDeviceManager.AudioDevice selected = selectedDevice(
+                    inputChanged ? inputDeviceCombo : outputDeviceCombo);
+            if (inputChanged) {
+                Settings.SELECTED_INPUT_DEVICE = selected == null ? null : selected.getName();
+            } else {
+                Settings.SELECTED_OUTPUT_DEVICE = selected == null ? null : selected.getName();
+            }
+            refreshSharedSettings();
+            Settings.SELECTED_AUDIO_FORMAT = selectedAudioFormat(audioFormatCombo);
+            saveSettings.run();
+        }
+    }
+
+    private void refreshSharedSettings() {
+        synchronized (controller) {
+            boolean wasUpdatingUI = updatingUI;
+            updatingUI = true;
+            try {
+                spyModeEnabled.setSelected(Settings.SPY_MODE);
+                markerModeEnabled.setSelected(Settings.MARKER_MODE);
+                keepRecordingsEnabled.setSelected(Settings.KEEP_RECORDINGS);
+                refreshSettingsUIState();
+                selectDevice(inputDeviceCombo, Settings.SELECTED_INPUT_DEVICE);
+                selectDevice(outputDeviceCombo, Settings.SELECTED_OUTPUT_DEVICE);
+                if (!controller.isAudioProbeRunning()) refreshAudioFormatDropdown();
+            } finally {
+                updatingUI = wasUpdatingUI;
+            }
         }
     }
 
@@ -674,8 +754,6 @@ public class DeadParrotGUI extends JFrame {
     }
 
     private void startRepeater() {
-        updateSettings();
-
         try {
             if (!controller.start()) {
                 logToConsole("Repeater is already starting or running.");
@@ -709,6 +787,14 @@ public class DeadParrotGUI extends JFrame {
         updatingUI = true;
         try {
             liveAudioMonitorEnabled.setSelected(controller.isLiveMonitorEnabled());
+            synchronized (controller) {
+                normalizeProbedAudioFormat();
+                boolean enabled = !controller.isAudioProbeRunning();
+                inputDeviceCombo.setEnabled(enabled);
+                outputDeviceCombo.setEnabled(enabled);
+                audioFormatCombo.setEnabled(enabled);
+            }
+            refreshSharedSettings();
         } finally {
             updatingUI = wasUpdatingUI;
         }
@@ -759,39 +845,6 @@ public class DeadParrotGUI extends JFrame {
         updateConsoleColors(Settings.DARK_MODE);
 
         logToConsole(GUILabels.LOG_SETTINGS_LOADED_FROM_CONFIG);
-    }
-
-    private void updateSettings() {
-
-        Settings.SPY_MODE = spyModeEnabled.isSelected();
-
-        if (Settings.SPY_MODE) {
-            Settings.MARKER_MODE = false;
-            Settings.KEEP_RECORDINGS = true;
-        } /*else {
-            Settings.MARKER_MODE = markerModeEnabled.isSelected();
-            Settings.KEEP_RECORDINGS = keepRecordingsEnabled.isSelected();
-        }*/
-
-        Settings.MARKER_MODE = markerModeEnabled.isSelected();
-        Settings.KEEP_RECORDINGS = keepRecordingsEnabled.isSelected();
-
-        // Update audio device selections
-        if (inputDeviceCombo != null && inputDeviceCombo.getSelectedItem() != null) {
-            AudioDeviceManager.AudioDevice device = (AudioDeviceManager.AudioDevice) inputDeviceCombo.getSelectedItem();
-            Settings.SELECTED_INPUT_DEVICE = device.getMixerInfo() != null ? device.getName() : null;
-        }
-
-        if (outputDeviceCombo != null && outputDeviceCombo.getSelectedItem() != null) {
-            AudioDeviceManager.AudioDevice device = (AudioDeviceManager.AudioDevice) outputDeviceCombo.getSelectedItem();
-            Settings.SELECTED_OUTPUT_DEVICE = device.getMixerInfo() != null ? device.getName() : null;
-        }
-
-        if (audioFormatCombo != null) {
-            Settings.SELECTED_AUDIO_FORMAT = (String) audioFormatCombo.getSelectedItem();
-        }
-
-        SettingsPersistence.saveSettings();
     }
 
     private void cleanup() {
@@ -852,6 +905,7 @@ public class DeadParrotGUI extends JFrame {
 
     private void refreshSettingsUIState() {
 
+        boolean wasUpdatingUI = updatingUI;
         updatingUI = true;
 
         try {
@@ -867,7 +921,7 @@ public class DeadParrotGUI extends JFrame {
             }
 
         } finally {
-            updatingUI = false;
+            updatingUI = wasUpdatingUI;
         }
     }
 }
