@@ -28,9 +28,11 @@ public final class RepeaterController {
     private Processor processor;
     private String lastError;
     private boolean repeaterEnabled;
+    private boolean probing;
     private final Supplier<Processor> processorFactory;
     private final BooleanSupplier settingsSaver;
     private final Path markerUploadDirectory;
+    private final Runnable audioProbe;
 
     public RepeaterController() {
         this(Processor::new);
@@ -41,13 +43,19 @@ public final class RepeaterController {
     }
 
     RepeaterController(Supplier<Processor> processorFactory, BooleanSupplier settingsSaver, Path markerUploadDirectory) {
+        this(processorFactory, settingsSaver, markerUploadDirectory, AudioFormatProbe::probeAudioFormats);
+    }
+
+    RepeaterController(Supplier<Processor> processorFactory, BooleanSupplier settingsSaver,
+                       Path markerUploadDirectory, Runnable audioProbe) {
         this.processorFactory = processorFactory;
         this.settingsSaver = settingsSaver;
         this.markerUploadDirectory = markerUploadDirectory;
+        this.audioProbe = audioProbe;
     }
 
     public synchronized boolean start() {
-        if (state == State.STARTING || state == State.STOPPING || repeaterEnabled) {
+        if (probing || state == State.STARTING || state == State.STOPPING || repeaterEnabled) {
             return false;
         }
         if (state == State.RUNNING) {
@@ -122,7 +130,9 @@ public final class RepeaterController {
         Settings.SELECTED_INPUT_DEVICE = normalizedInput;
         Settings.SELECTED_OUTPUT_DEVICE = normalizedOutput;
         Settings.SELECTED_AUDIO_FORMAT = normalizedFormat;
-        SettingsPersistence.saveSettings();
+        if (!settingsSaver.getAsBoolean()) {
+            throw new IllegalStateException("Settings changed in memory but could not be saved.");
+        }
     }
 
     public synchronized List<String> getSupportedAudioFormats(String inputDeviceName) {
@@ -286,6 +296,9 @@ public final class RepeaterController {
     }
 
     public synchronized void setLiveMonitorEnabled(boolean enabled) {
+        if (enabled && probing) {
+            throw new IllegalStateException("Wait for the audio probe to finish.");
+        }
         if (state == State.STARTING || state == State.STOPPING) {
             throw new IllegalStateException("Wait for the current audio transition to finish.");
         }
@@ -349,14 +362,33 @@ public final class RepeaterController {
     }
 
     public boolean runAudioProbe() {
-        synchronized (this) {
-            if (isActive()) {
-                return false;
-            }
+        return runAudioProbe(() -> {});
+    }
+
+    synchronized boolean runAudioProbe(Runnable completion) {
+        Objects.requireNonNull(completion);
+        if (probing || isActive()) {
+            return false;
         }
-        Thread probeThread = new Thread(AudioFormatProbe::probeAudioFormats, "DeadParrot-AudioProbe");
+        probing = true;
+        Thread probeThread = new Thread(() -> {
+            try {
+                audioProbe.run();
+            } finally {
+                synchronized (RepeaterController.this) {
+                    probing = false;
+                    RepeaterController.this.notifyAll();
+                }
+                completion.run();
+            }
+        }, "DeadParrot-AudioProbe");
         probeThread.setDaemon(true);
-        probeThread.start();
+        try {
+            probeThread.start();
+        } catch (RuntimeException | Error e) {
+            probing = false;
+            throw e;
+        }
         return true;
     }
 
@@ -408,8 +440,8 @@ public final class RepeaterController {
                 processor.stopMode();
                 return;
             }
+            shutdownAsync();
         }
-        shutdownAsync();
     }
 
     public void shutdownAsync() {

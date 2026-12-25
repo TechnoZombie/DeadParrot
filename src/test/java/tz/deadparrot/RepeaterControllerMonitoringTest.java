@@ -4,6 +4,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tz.deadparrot.utils.State;
 
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class RepeaterControllerMonitoringTest {
@@ -65,6 +69,105 @@ class RepeaterControllerMonitoringTest {
         }
     }
 
+    @Test
+    void stoppingRepeaterTransitionsBeforeAllowingAnotherStart() throws Exception {
+        Settings.LIVE_MONITOR_ENABLED = false;
+        CountDownLatch shutdownStarted = new CountDownLatch(1);
+        CountDownLatch releaseShutdown = new CountDownLatch(1);
+        TestProcessor processor = new TestProcessor() {
+            @Override
+            synchronized void shutdown() {
+                shutdownStarted.countDown();
+                try {
+                    releaseShutdown.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        RepeaterController controller = new RepeaterController(() -> processor);
+        try {
+            assertTrue(controller.start());
+            awaitState(controller, State.RUNNING);
+            controller.stopAsync();
+            assertTrue(shutdownStarted.await(2, TimeUnit.SECONDS));
+            assertEquals(State.STOPPING, controller.getState());
+            assertFalse(controller.start());
+            assertThrows(IllegalStateException.class, () -> controller.setLiveMonitorEnabled(true));
+        } finally {
+            releaseShutdown.countDown();
+            awaitState(controller, State.STOPPED);
+        }
+    }
+
+    @Test
+    void probeExcludesStartsUntilItFinishes() throws Exception {
+        Settings.LIVE_MONITOR_ENABLED = false;
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        RepeaterController controller = new RepeaterController(TestProcessor::new, () -> true, Path.of("."),
+                () -> {
+                    entered.countDown();
+                    try {
+                        release.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+        try {
+            assertTrue(controller.runAudioProbe());
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            assertFalse(controller.runAudioProbe());
+            assertFalse(controller.start());
+            assertThrows(IllegalStateException.class, () -> controller.setLiveMonitorEnabled(true));
+            assertFalse(controller.isLiveMonitorEnabled());
+            synchronized (controller) {
+                release.countDown();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                while (!controller.start() && System.nanoTime() < deadline) {
+                    controller.wait(100);
+                }
+            }
+            awaitState(controller, State.RUNNING);
+        } finally {
+            release.countDown();
+            controller.stop();
+        }
+    }
+
+    @Test
+    void audioDeviceConfigurationReportsSaveFailure() {
+        String input = Settings.SELECTED_INPUT_DEVICE;
+        String output = Settings.SELECTED_OUTPUT_DEVICE;
+        String format = Settings.SELECTED_AUDIO_FORMAT;
+        RepeaterController controller = new RepeaterController(TestProcessor::new, () -> false, Path.of("."));
+        try {
+            IllegalStateException error = assertThrows(IllegalStateException.class,
+                    () -> controller.configureAudioDevices(null, null, null));
+            assertTrue(error.getMessage().contains("could not be saved"));
+        } finally {
+            Settings.SELECTED_INPUT_DEVICE = input;
+            Settings.SELECTED_OUTPUT_DEVICE = output;
+            Settings.SELECTED_AUDIO_FORMAT = format;
+        }
+    }
+
+    @Test
+    void probeCompletionRunsAfterFailureAndReleasesReservation() throws Exception {
+        Settings.LIVE_MONITOR_ENABLED = false;
+        CountDownLatch completed = new CountDownLatch(1);
+        RepeaterController controller = new RepeaterController(TestProcessor::new, () -> true, Path.of("."),
+                () -> { throw new IllegalStateException("probe failed"); });
+        try {
+            assertTrue(controller.runAudioProbe(completed::countDown));
+            assertTrue(completed.await(2, TimeUnit.SECONDS));
+            assertTrue(controller.start());
+            awaitState(controller, State.RUNNING);
+        } finally {
+            controller.stop();
+        }
+    }
+
     private void awaitState(RepeaterController controller, State expected) throws InterruptedException {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         synchronized (controller) {
@@ -75,7 +178,7 @@ class RepeaterControllerMonitoringTest {
         assertEquals(expected, controller.getState());
     }
 
-    private static final class TestProcessor extends Processor {
+    private static class TestProcessor extends Processor {
         boolean startedAtInit;
         boolean monitoringInitialized;
         boolean markerSelected;
