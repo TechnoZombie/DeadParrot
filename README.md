@@ -7,6 +7,8 @@ The project has three ways to operate:
 - **GUI:** a Swing/FlatLaf desktop application
 - **Console:** a headless, command-line repeater
 - **Web app:** a browser control panel that manages the host Java Sound repeater
+- **Android app:** a native Android app that brings the web app controls to Android and allows audio monitoring.
+  Available on its own [repository](https://github.com/TechnoZombie/DeadParrot-android-control).
 
 For component responsibilities, runtime flows, state machines, and security boundaries, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
