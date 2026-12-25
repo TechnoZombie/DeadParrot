@@ -162,6 +162,7 @@ public class AudioRecorder {
             throws IOException {
 
         AudioFormat format = audioStream.getFormat();
+        audioPlayer.resumeLiveAudio(() -> recordingActive.get() && !shuttingDown);
         long lastSoundTime = System.currentTimeMillis();
         RecordingSegment segment = null;
         List<RecordingSegment> pendingReplay = new ArrayList<>();
@@ -335,6 +336,7 @@ public class AudioRecorder {
         if (recording != null) {
             recording.set(false);
         }
+        audioPlayer.suspendLiveAudio();
         if (recorderLine != null && recorderLine.isOpen()) {
             recorderLine.stop();
             recorderLine.close();
@@ -359,6 +361,7 @@ public class AudioRecorder {
         if (recording != null) {
             recording.set(false);
         }
+        audioPlayer.suspendLiveAudio();
         if (recorderLine != null && recorderLine.isOpen()) {
             recorderLine.close();
         }
