@@ -361,6 +361,10 @@ public final class RepeaterController {
         }
     }
 
+    synchronized boolean isAudioProbeRunning() {
+        return probing;
+    }
+
     public boolean runAudioProbe() {
         return runAudioProbe(() -> {});
     }
