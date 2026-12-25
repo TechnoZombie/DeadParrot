@@ -102,6 +102,7 @@ public class Settings {
     public static final boolean DEFAULT_PLAY_MARKER = false;
     public static volatile int MARKER_TIME = DEFAULT_MARKER_TIME;
     public static volatile boolean PLAY_MARKER = DEFAULT_PLAY_MARKER;
+    public static String CUSTOM_MARKER_FILE = null;
 
     // Recording Behavior Settings
     /**

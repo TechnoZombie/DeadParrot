@@ -6,6 +6,8 @@ import tz.deadparrot.utils.AudioResourcesPreloader;
 
 import javax.sound.sampled.*;
 import java.io.*;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 
 @Slf4j
 public class AudioPlayer {
@@ -28,13 +30,17 @@ public class AudioPlayer {
         AudioResourcesPreloader preloader = new AudioResourcesPreloader();
         try {
             leadingPing = preloader.copyLeadingPingToTemp();
-
-            // Preload marker only if marker mode is active
-            if (Settings.MARKER_MODE || Settings.PLAY_MARKER) {
-                markerFile = preloader.copyMarkerToTemp();
-            }
         } catch (IOException e) {
             log.error(Constants.ERROR_COPY_TO_TEMP, e);
+        }
+        if (Settings.MARKER_MODE || Settings.PLAY_MARKER) {
+            try {
+                markerFile = Settings.CUSTOM_MARKER_FILE == null
+                        ? preloader.copyMarkerToTemp()
+                        : preloader.copyMarkerToTemp(Path.of(Settings.CUSTOM_MARKER_FILE));
+            } catch (IOException | InvalidPathException | SecurityException e) {
+                log.error("Could not load marker audio; select a valid marker file in settings.", e);
+            }
         }
     }
 

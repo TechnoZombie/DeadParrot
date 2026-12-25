@@ -110,7 +110,7 @@ Spy mode suppresses automatic playback after recording and always keeps recordin
 
 ### Marker mode
 
-Marker mode periodically plays the bundled marker sound instead of recording or repeating incoming audio. Monitoring can still listen to incoming audio independently.
+Marker mode periodically plays the bundled marker sound instead of recording or repeating incoming audio. In **Settings > Marker Mode Options**, choose an uncompressed PCM WAV file to use instead, or select **Use default** to restore the bundled sound. Stop and restart the repeater to apply the change. The original file is not modified; keep it available for future starts. If it cannot be loaded, an error is logged and no marker plays. Playback also depends on the selected output device supporting the file's audio format. Monitoring can still listen to incoming audio independently.
 
 Spy mode and marker mode override and exclude each other.
 
@@ -182,6 +182,7 @@ Configuration is stored in `deadparrot.settings` in the application's working di
 | `silenceDurationMs` | Continuous silence before stopping, in milliseconds | `1500` |
 | `maxRecordingTimeMs` | Maximum recording duration, in milliseconds | `60000` |
 | `markerTime` | Marker interval, in milliseconds | `300000` |
+| `customMarkerFile` | Path to an uncompressed PCM WAV marker file on the host | Bundled marker |
 | `playMarker` | Preload marker audio; does not enable playback | `false` |
 
 The default audio format is PCM signed, 44.1 kHz, 16-bit, stereo. The settings above are available in the GUI's **Settings** menu. Choose a directory there to save recordings in its `Recordings` subfolder. Audio thresholds and durations apply while running; a changed marker interval applies after the current wait. The silence threshold uses the input format's sample scale (up to 128 for 8-bit, or 32768 for 16-bit). Marker preloading applies when audio components restart.

@@ -50,6 +50,9 @@ public class SettingsPersistence {
         properties.setProperty("maxRecordingTimeMs", String.valueOf(Settings.MAX_RECORDING_TIME_MS));
         properties.setProperty("markerTime", String.valueOf(Settings.MARKER_TIME));
         properties.setProperty("playMarker", String.valueOf(Settings.PLAY_MARKER));
+        if (Settings.CUSTOM_MARKER_FILE != null) {
+            properties.setProperty("customMarkerFile", Settings.CUSTOM_MARKER_FILE);
+        }
 
         // Audio device and format settings
         if (Settings.SELECTED_INPUT_DEVICE != null) {
@@ -121,6 +124,8 @@ public class SettingsPersistence {
             Settings.MARKER_TIME = readInt(properties, "markerTime", Settings.MARKER_TIME, 1, Integer.MAX_VALUE);
             Settings.PLAY_MARKER = Boolean.parseBoolean(properties.getProperty("playMarker",
                     String.valueOf(Settings.PLAY_MARKER)));
+            String markerFile = properties.getProperty("customMarkerFile");
+            Settings.CUSTOM_MARKER_FILE = markerFile == null || markerFile.isBlank() ? null : markerFile;
 
             // Audio device and format settings
             Settings.SELECTED_INPUT_DEVICE = properties.getProperty("selectedInputDevice", null);

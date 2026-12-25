@@ -86,6 +86,38 @@ class SettingsDialogTest {
     }
 
     @Test
+    void markerSelectionIsStagedValidatedAndCanBeReset() throws Exception {
+        String original = Settings.CUSTOM_MARKER_FILE;
+        Path marker = directory.resolve("marker.wav");
+        try (var source = getClass().getResourceAsStream("/Marker.wav")) {
+            Files.copy(source, marker);
+        }
+        Path invalid = directory.resolve("invalid.wav");
+        Files.writeString(invalid, "not audio");
+        try {
+            Settings.CUSTOM_MARKER_FILE = null;
+            SwingUtilities.invokeAndWait(() -> {
+                SettingsDialog dialog = new SettingsDialog();
+                dialog.selectMarkerFile(directory.resolve("missing.wav"));
+                assertThrows(IOException.class, dialog::apply);
+                assertNull(Settings.CUSTOM_MARKER_FILE);
+                dialog.selectMarkerFile(invalid);
+                assertThrows(IOException.class, dialog::apply);
+                assertNull(Settings.CUSTOM_MARKER_FILE);
+                dialog.selectMarkerFile(marker);
+                assertNull(Settings.CUSTOM_MARKER_FILE);
+                assertDoesNotThrow(dialog::apply);
+                assertEquals(marker.toAbsolutePath().normalize().toString(), Settings.CUSTOM_MARKER_FILE);
+                dialog.selectMarkerFile(null);
+                assertDoesNotThrow(dialog::apply);
+                assertNull(Settings.CUSTOM_MARKER_FILE);
+            });
+        } finally {
+            Settings.CUSTOM_MARKER_FILE = original;
+        }
+    }
+
+    @Test
     void groupsAllSettingsAndAppliesOnlyAfterValidation() throws Exception {
         int originalPort = Settings.WEB_PORT;
         String originalAddress = Settings.WEB_BIND_ADDRESS;

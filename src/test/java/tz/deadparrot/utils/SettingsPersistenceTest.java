@@ -15,6 +15,25 @@ class SettingsPersistenceTest {
     Path directory;
 
     @Test
+    void persistsMarkerFileAndLoadsLegacyDefault() throws Exception {
+        String original = Settings.CUSTOM_MARKER_FILE;
+        Path file = directory.resolve("settings.properties");
+        try {
+            String marker = directory.resolve("marker.wav").toString();
+            Settings.CUSTOM_MARKER_FILE = marker;
+            assertTrue(SettingsPersistence.saveSettings(file));
+            Settings.CUSTOM_MARKER_FILE = null;
+            SettingsPersistence.loadSettings(file);
+            assertEquals(marker, Settings.CUSTOM_MARKER_FILE);
+            Files.writeString(file, "markerMode=false\n");
+            SettingsPersistence.loadSettings(file);
+            assertNull(Settings.CUSTOM_MARKER_FILE);
+        } finally {
+            Settings.CUSTOM_MARKER_FILE = original;
+        }
+    }
+
+    @Test
     void customDirectoryDoesNotRequireTrailingSeparator() {
         boolean originalKeep = Settings.KEEP_RECORDINGS;
         boolean originalDesktop = Settings.SAVE_RECORDINGS_TO_DESKTOP;

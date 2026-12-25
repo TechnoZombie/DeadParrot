@@ -1,10 +1,12 @@
 package tz.deadparrot;
 
+import tz.deadparrot.utils.AudioResourcesPreloader;
 import tz.deadparrot.utils.SettingsPersistence;
 import tz.deadparrot.utils.SystemUtils;
 
 import javax.swing.*;
 import javax.swing.border.TitledBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
@@ -31,6 +33,9 @@ final class SettingsDialog extends JPanel {
     private boolean saveToCustomDir = Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR;
     private String customDirectory = Settings.CUSTOM_RECORDINGS_DIRECTORY;
     private boolean directoryChanged;
+    private String markerFile = Settings.CUSTOM_MARKER_FILE;
+    private boolean markerFileChanged;
+    private final JLabel markerFileLabel = new JLabel();
     private final JSpinner sensitivity;
     private final JSpinner silenceThreshold;
     private final JSpinner silenceDuration;
@@ -102,7 +107,23 @@ final class SettingsDialog extends JPanel {
         markerInterval = addSpinner(marker, "Marker interval (ms):", Settings.MARKER_TIME,
                 1, Integer.MAX_VALUE, Settings.DEFAULT_MARKER_TIME);
         addField(marker, "", preloadMarker, Settings.DEFAULT_PLAY_MARKER ? "on" : "off");
-        addNote(marker, "Preload only; does not enable playback. Changes apply when audio restarts.");
+        JPanel markerFileControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        JButton chooseMarker = new JButton("Choose WAV...");
+        JButton defaultMarker = new JButton("Use default");
+        chooseMarker.addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileFilter(new FileNameExtensionFilter("WAV audio", "wav"));
+            if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+                selectMarkerFile(chooser.getSelectedFile().toPath());
+            }
+        });
+        defaultMarker.addActionListener(e -> selectMarkerFile(null));
+        markerFileControls.add(markerFileLabel);
+        markerFileControls.add(chooseMarker);
+        markerFileControls.add(defaultMarker);
+        refreshMarkerFile();
+        addField(marker, "Marker audio:", markerFileControls, "bundled sound");
+        addNote(marker, "PCM WAV only. Preload does not enable playback; audio changes apply on restart.");
     }
 
     static boolean show(Component parent) {
@@ -123,8 +144,8 @@ final class SettingsDialog extends JPanel {
                 JOptionPane.showMessageDialog(parent, "Enter valid values within the allowed ranges.",
                         "Invalid settings", JOptionPane.ERROR_MESSAGE);
             } catch (IOException | SecurityException e) {
-                JOptionPane.showMessageDialog(parent, "Could not create the recordings directory: " + e.getMessage(),
-                        "Invalid directory", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(parent, "Could not apply settings: " + e.getMessage(),
+                        "Invalid settings", JOptionPane.ERROR_MESSAGE);
             }
         }
         return false;
@@ -147,6 +168,9 @@ final class SettingsDialog extends JPanel {
         if (webPort < 1 || webPort > 65535) {
             throw new IllegalArgumentException("Web port must be between 1 and 65535.");
         }
+        if (markerFileChanged && markerFile != null) {
+            AudioResourcesPreloader.validateMarker(Path.of(markerFile));
+        }
         if (directoryChanged) {
             Files.createDirectories(Path.of(selectedDirectory()));
         }
@@ -166,6 +190,18 @@ final class SettingsDialog extends JPanel {
         Settings.MAX_RECORDING_TIME_MS = (int) recordingDuration.getValue();
         Settings.MARKER_TIME = (int) markerInterval.getValue();
         Settings.PLAY_MARKER = preloadMarker.isSelected();
+        Settings.CUSTOM_MARKER_FILE = markerFile;
+    }
+
+    void selectMarkerFile(Path file) {
+        markerFile = file == null ? null : file.toAbsolutePath().normalize().toString();
+        markerFileChanged = true;
+        refreshMarkerFile();
+    }
+
+    private void refreshMarkerFile() {
+        markerFileLabel.setText(markerFile == null ? "Bundled sound" : SystemUtils.shortenPath(markerFile, 30));
+        markerFileLabel.setToolTipText(markerFile);
     }
 
     void selectCustomDirectory(Path parent) {
