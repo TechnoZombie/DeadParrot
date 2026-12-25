@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>DeadParrot - Ham Radio Repeater</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <img class="logo" src="/img/DeadParrotSmall.png" alt="">
+      <div class="brand">
+        <h1>DeadParrot <span class="version">Ham Radio Repeater v2.0</span></h1>
+        <p>Audio repeater control panel</p>
+      </div>
+      <div class="topbar-spacer"></div>
+      <div class="top-status"><span id="state-dot" class="dot"></span><span id="header-state">Connecting…</span></div>
+    </header>
+
+    <nav class="menubar" aria-label="Tools and settings">
+      <button id="probe" type="button" title="Probe supported audio formats (stop the repeater first)">Run Audio Probe</button>
+      <button id="playback-settings" type="button" title="Open playback settings on the service computer">Open Playback Settings</button>
+      <button id="recording-settings" type="button" title="Open recording settings on the service computer">Open Recording Settings</button>
+      <button id="open-settings" type="button">Settings</button>
+      <span id="tools-message" class="menu-message" role="status"></span>
+    </nav>
+
+    <div class="grid">
+      <div>
+        <section class="panel">
+          <div class="panel-title"><span>Repeater Control</span><small>Audio runs on the service computer</small></div>
+          <div class="panel-body">
+            <div class="control-row">
+              <button id="start" class="primary" type="button">▶&nbsp; START</button>
+              <button id="stop" class="danger" type="button">■&nbsp; STOP</button>
+              <div class="monitor-control">
+                <button id="live-monitor-enabled" type="button" aria-pressed="false">MONITOR</button>
+                <label class="audio-target" title="Remote also plays audio in this browser; host playback continues.">
+                  <span>Host</span>
+                  <input id="listen-live-audio" class="visually-hidden" type="checkbox" role="switch"
+                         aria-label="Listen on remote device" aria-describedby="remote-audio-help" disabled>
+                  <span class="audio-switch-track" aria-hidden="true"></span>
+                  <span>Remote</span>
+                </label>
+              </div>
+            </div>
+            <p id="remote-audio-help" class="visually-hidden">
+              Remote plays audio in this browser as well as on the host. Host stops browser playback.
+            </p>
+            <div class="monitor-audio-controls">
+              <div class="monitor-volume">
+                <label id="monitor-volume-label" for="monitor-volume">Host volume</label>
+                <input id="monitor-volume" type="range" min="0" max="100" value="100">
+                <output id="monitor-volume-value" for="monitor-volume">100%</output>
+              </div>
+              <div class="monitor-meter-label">Input level <span>(before volume)</span></div>
+              <div id="monitor-level" class="monitor-meter" role="meter" aria-label="Incoming monitor level"
+                   aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Below -60 dBFS">
+                <div id="monitor-level-fill" class="monitor-meter-fill"></div>
+              </div>
+              <div class="monitor-meter-scale" aria-hidden="true">
+                <span>-60</span><span>-40</span><span>-20</span><span>-10</span><span>0 dBFS</span>
+              </div>
+              <p id="monitor-controls-message" class="message" role="status"></p>
+              <p id="monitor-meter-message" class="message" role="status"></p>
+            </div>
+            <div class="status-line">
+              <span id="status-dot" class="dot"></span>
+              <strong id="status">Status: CONNECTING</strong>
+              <span id="status-description" class="status-description">Waiting for service</span>
+            </div>
+            <p id="message" class="message" role="status"></p>
+            <p id="live-audio-status" class="message" role="status">
+              MONITOR plays on the host. Select Remote to also listen here.
+            </p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Operation Modes</span><small>Saved to deadparrot.settings</small></div>
+          <div class="panel-body">
+            <div class="option-grid">
+              <label class="check"><input id="spyMode" type="checkbox"> Spy Mode</label>
+              <label class="check"><input id="markerMode" type="checkbox"> Marker Mode</label>
+              <label class="check"><input id="keepRecordings" type="checkbox"> Keep Recordings</label>
+            </div>
+            <div class="action-row"><button id="save-options" type="button">Save Options</button></div>
+            <p id="options-message" class="message" role="status">Mode changes take effect after restarting the repeater.</p>
+          </div>
+        </section>
+
+      </div>
+
+      <div>
+        <section class="panel">
+          <div class="panel-title"><span>Audio Device Selection</span><small>Host Java Sound</small></div>
+          <div class="panel-body">
+            <div class="device-grid">
+              <div class="field"><label for="input-device">Input Device</label><select id="input-device"><option value="">System Default</option></select></div>
+              <div class="field"><label for="output-device">Output Device</label><select id="output-device"><option value="">System Default</option></select></div>
+              <div class="field"><label for="audio-format">Input Audio Format</label><select id="audio-format"></select></div>
+            </div>
+            <div class="action-row"><button id="save-devices" type="button">Save Audio Selection</button></div>
+            <p id="device-message" class="message" role="status">Only formats supported by both selected devices are shown. Stop the repeater before saving changes.</p>
+          </div>
+        </section>
+
+        <section class="panel spaced-panel">
+          <div class="panel-title"><span>Remote Authentication</span><small>Only needed for remote access</small></div>
+          <div class="panel-body">
+            <p class="helper no-top-margin">Loopback access needs no token. For a remotely bound service, enter its configured bearer token. It stays in this page's memory only.</p>
+            <div class="auth">
+              <label for="token" class="visually-hidden">Bearer access token</label>
+              <input id="token" type="password" autocomplete="off" placeholder="Access token">
+              <button id="apply-token" type="button">Apply</button>
+            </div>
+            <p id="auth-message" class="message" role="status"></p>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel console-panel">
+      <div class="panel-title">
+        <span>Console Output</span>
+        <div class="console-actions">
+          <span id="console-state" class="console-state">Live log</span>
+          <button id="clear-console" type="button">Clear Console</button>
+        </div>
+      </div>
+      <pre id="console" class="console" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h2 id="settings-title">Settings</h2>
+      <fieldset>
+        <legend>Save Directory</legend>
+        <p>Destination: <strong id="recording-destination"></strong></p>
+        <p class="helper">Choose or open a recording directory in the desktop application on the service computer.</p>
+      </fieldset>
+      <fieldset>
+        <legend>General settings</legend>
+        <label class="check"><input id="printSettings" type="checkbox"> Print Settings on Start <small data-default="printSettings"></small></label>
+        <label class="check"><input id="darkMode" type="checkbox"> Dark Mode <small data-default="darkMode"></small></label>
+        <label class="check"><input id="easterEgg" type="checkbox"> Easter Egg <small data-default="easterEgg"></small></label>
+        <label class="check"><input id="openOSRecordingSettings" type="checkbox"> Open OS Recording settings on repeater start <small data-default="openOSRecordingSettings"></small></label>
+      </fieldset>
+      <fieldset>
+        <legend>Sound Detection Sensitivity</legend>
+        <label class="settings-field">Threshold (0-32767) <input id="soundDetectionSensitivity" type="number" min="0" max="32767" step="1" required> <small data-default="soundDetectionSensitivity"></small></label>
+        <p class="helper">Higher values are less sensitive.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Silence Detection Settings</legend>
+        <label class="settings-field">Threshold <input id="silenceThreshold" type="number" min="0" max="32768" step="1" required> <small data-default="silenceThreshold"></small></label>
+        <label class="settings-field">Duration (ms) <input id="silenceDurationMs" type="number" min="1" max="2147483647" step="1" required> <small data-default="silenceDurationMs"></small></label>
+        <p class="helper">Input sample scale: 8-bit 0-128; 16-bit 0-32768.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Maximum Recording time per file</legend>
+        <label class="settings-field">Maximum duration (ms) <input id="maxRecordingTimeMs" type="number" min="1" max="2147483647" step="1" required> <small data-default="maxRecordingTimeMs"></small></label>
+      </fieldset>
+      <fieldset>
+        <legend>Marker Mode Options</legend>
+        <label class="settings-field">Marker interval (ms) <input id="markerTime" type="number" min="1" max="2147483647" step="1" required> <small data-default="markerTime"></small></label>
+        <label class="check"><input id="playMarker" type="checkbox"> Preload marker audio <small data-default="playMarker"></small></label>
+        <p>Marker audio: <span id="marker-audio-status"></span> <small>Default: bundled sound</small></p>
+        <label for="marker-file">Upload PCM WAV (maximum 10 MiB)</label>
+        <input id="marker-file" type="file" accept=".wav,audio/wav,audio/x-wav">
+        <label class="check"><input id="marker-default" type="checkbox"> Use bundled marker sound</label>
+        <p class="helper">Preload does not enable playback; marker audio changes apply when audio restarts.</p>
+      </fieldset>
+      <p id="settings-message" class="message" role="status"></p>
+      <div class="action-row"><button type="submit" class="primary">Save</button><button id="cancel-settings" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <footer class="footer">
+    <span id="footer-status">Status: CONNECTING</span>
+    <span>Recording: <span id="recording-status">Idle</span></span>
+    <span>Listener: <span id="listener-status">Idle</span></span>
+    <span class="footer-spacer"></span>
+    <span>DeadParrot</span>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

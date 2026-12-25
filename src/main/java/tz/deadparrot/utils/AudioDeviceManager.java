@@ -107,12 +107,12 @@ public class AudioDeviceManager {
      */
     public static List<AudioFormat> getCommonFormats() {
         return Arrays.asList(
+                new AudioFormat(44100f, 16, 2, true, false),
                 new AudioFormat(8000f, 16, 1, true, false),
                 new AudioFormat(16000f, 16, 1, true, false),
                 new AudioFormat(22050f, 16, 1, true, false),
                 new AudioFormat(44100f, 8, 1, true, false),
                 new AudioFormat(44100f, 16, 1, true, false),
-                new AudioFormat(44100f, 16, 2, true, false),
                 new AudioFormat(44100f, 24, 2, true, false),
                 new AudioFormat(48000f, 24, 2, true, false),
                 new AudioFormat(96000f, 24, 2, true, false)
@@ -123,41 +123,21 @@ public class AudioDeviceManager {
      * Get all audio formats supported by the given input device
      */
     public static List<AudioFormat> getSupportedFormatsForInputDevice(AudioDevice device) {
-        List<AudioFormat> supportedFormats = new ArrayList<>();
-
-        try {
-            Mixer mixer = AudioSystem.getMixer(device.getMixerInfo());
-            Line.Info[] lineInfos = mixer.getTargetLineInfo();
-
-            for (Line.Info lineInfo : lineInfos) {
-                if (!TargetDataLine.class.isAssignableFrom(lineInfo.getLineClass())) {
-                    continue;
-                }
-
-                try {
-                    TargetDataLine line = (TargetDataLine) mixer.getLine(lineInfo);
-                    for (AudioFormat format : getCommonFormats()) {
-                        try {
-                            DataLine.Info info = new DataLine.Info(TargetDataLine.class, format);
-                            if (AudioSystem.isLineSupported(info)) {
-                                line.open(format);
-                                supportedFormats.add(format);
-                                line.close();
-                            }
-                        } catch (LineUnavailableException e) {
-                            // Format not supported, continue
-                        }
-                    }
-                    break;
-                } catch (LineUnavailableException e) {
-                    log.warn("Line unavailable for device {}: {}", device.getName(), e.getMessage());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error getting supported formats for device {}: {}", device.getName(), e.getMessage());
+        if (device == null || device.getMixerInfo() == null) {
+            return getSupportedFormatsForDefaultInputDevice();
         }
+        return AudioFormatProbe.getSupportedFormats(device.getName());
+    }
 
-        return supportedFormats;
+    public static List<AudioFormat> getSupportedFormatsForDefaultInputDevice() {
+        return AudioFormatProbe.getSupportedFormats(null);
+    }
+
+    public static List<AudioFormat> getCompatibleFormats(
+            AudioDevice inputDevice, AudioDevice outputDevice) {
+        String inputName = inputDevice == null ? null : inputDevice.getName();
+        String outputName = outputDevice == null ? null : outputDevice.getName();
+        return AudioFormatProbe.getCompatibleFormats(inputName, outputName);
     }
 
     /**
@@ -196,4 +176,3 @@ public class AudioDeviceManager {
         return devices.isEmpty() ? null : devices.get(0);
     }
 }
-

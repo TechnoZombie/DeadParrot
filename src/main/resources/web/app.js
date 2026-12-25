@@ -1,0 +1,620 @@
+let bearerToken = "";
+let settings = {};
+let audioFormatRequest = 0;
+let liveAudioAbort = null;
+let liveAudioReader = null;
+let liveAudioContext = null;
+let liveAudioNode = null;
+let liveAudioGain = null;
+let liveAudioStopping = false;
+let liveAudioError = null;
+let audioServiceActive = false;
+let hostMonitorVolume = 100;
+let remoteMonitorVolume = 100;
+let pendingHostVolume = null;
+let hostVolumeSaving = false;
+let monitorLevelRequestPending = false;
+let settingsSaving = false;
+const messageStates = new WeakMap();
+const SUCCESS_MESSAGE_DURATION_MS = 4000;
+const optionIds = ["spyMode", "markerMode", "keepRecordings"];
+const settingsBooleanIds = ["printSettings", "darkMode", "openOSRecordingSettings", "easterEgg", "playMarker"];
+const settingsNumberIds = ["soundDetectionSensitivity", "silenceThreshold", "silenceDurationMs",
+  "maxRecordingTimeMs", "markerTime"];
+
+async function request(path, method = "GET", body = null, contentType = null) {
+  const headers = {};
+  const options = { method, headers };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+  if (body !== null) {
+    headers["Content-Type"] = contentType || "application/json";
+    options.body = body;
+  }
+  const url = new URL(path.replace(/^\/+/, ""), new URL(".", window.location.href));
+  const response = await fetch(url, options);
+  const text = await response.text();
+  const responseType = response.headers.get("Content-Type") || "";
+  if (!response.ok) {
+    if (responseType.includes("text/html") || /^\s*<!doctype html/i.test(text)) {
+      throw new Error(`API request ${url.pathname} returned an HTML error page. Open this page from the running DeadParrot service.`);
+    }
+    throw new Error(text || `HTTP ${response.status}`);
+  }
+  if (!responseType.includes("application/json")) {
+    throw new Error(`API request ${url.pathname} returned an unexpected response.`);
+  }
+  try { return JSON.parse(text); }
+  catch { throw new Error(`API request ${url.pathname} returned invalid JSON.`); }
+}
+
+function setDeviceOptions(selector, devices, selectedDevice) {
+  const select = document.querySelector(selector);
+  select.replaceChildren(new Option("System Default", ""));
+  for (const device of devices) select.add(new Option(device, device));
+  select.value = selectedDevice || "";
+}
+
+async function refreshAudioFormats(savedAudioFormat = null) {
+  const requestId = ++audioFormatRequest;
+  const select = document.querySelector("#audio-format");
+  const inputDevice = document.querySelector("#input-device").value;
+  const outputDevice = document.querySelector("#output-device").value;
+  const currentFormat = select.value;
+  select.disabled = true;
+  try {
+    const query = new URLSearchParams({ input: inputDevice, output: outputDevice });
+    const result = await request(`api/audio-formats?${query}`);
+    if (requestId !== audioFormatRequest) return;
+    select.replaceChildren(...result.audioFormats.map(format => new Option(format, format)));
+    if (result.audioFormats.includes(currentFormat)) {
+      select.value = currentFormat;
+    } else if (savedAudioFormat && result.audioFormats.includes(savedAudioFormat)) {
+      select.value = savedAudioFormat;
+    } else if (result.audioFormats.length > 0) {
+      select.selectedIndex = 0;
+    }
+  } catch (error) {
+    if (requestId === audioFormatRequest) setMessage("#device-message", error.message, true);
+  } finally {
+    if (requestId === audioFormatRequest) select.disabled = false;
+  }
+}
+
+function updateStatus(status) {
+  const state = status.state || "UNKNOWN";
+  const active = status.active;
+  audioServiceActive = active;
+  const repeaterEnabled = Boolean(status.repeaterEnabled);
+  const transitioning = state === "STARTING" || state === "STOPPING";
+  const failed = state === "FAILED";
+  document.querySelector("#header-state").textContent = state;
+  document.querySelector("#status").textContent = `Status: ${state}`;
+  document.querySelector("#status-description").textContent =
+    failed ? (status.error || "Startup failed") : repeaterEnabled ? "Repeater active" : active ? "Monitoring" : "Repeater stopped";
+  document.querySelector("#footer-status").textContent = `Status: ${state}`;
+  document.querySelector("#recording-status").textContent = status.recordingEnabled ? "Active" : "Idle";
+  document.querySelector("#listener-status").textContent = status.listening ? "Active" : "Idle";
+  for (const selector of ["#state-dot", "#status-dot"]) {
+    const dot = document.querySelector(selector);
+    dot.classList.toggle("running", active && !failed);
+    dot.classList.toggle("failed", failed);
+  }
+  document.querySelector("#start").disabled = transitioning || repeaterEnabled;
+  document.querySelector("#stop").disabled = transitioning || !repeaterEnabled;
+  const liveMonitorEnabled = Boolean(status.liveMonitorEnabled);
+  if (!hostVolumeSaving && Number.isInteger(status.hostMonitorVolume)) {
+    hostMonitorVolume = status.hostMonitorVolume;
+    if (!document.querySelector("#listen-live-audio").checked) updateMonitorVolumeControl();
+  }
+  const monitorButton = document.querySelector("#live-monitor-enabled");
+  monitorButton.setAttribute("aria-pressed", String(liveMonitorEnabled));
+  monitorButton.disabled = transitioning;
+  const listenSwitch = document.querySelector("#listen-live-audio");
+  listenSwitch.disabled = liveAudioStopping || !active || !liveMonitorEnabled;
+  if ((!active || !liveMonitorEnabled) && liveAudioAbort) void stopBrowserAudio();
+  if (!active || !liveMonitorEnabled) liveAudioError = null;
+  const audioStatus = document.querySelector("#live-audio-status");
+  audioStatus.classList.toggle("warning", Boolean(liveAudioError));
+  audioStatus.textContent = liveAudioError || (active && liveMonitorEnabled
+    ? (liveAudioReader ? "Monitoring on host and remote." : liveAudioAbort ? "Connecting remote audio…" : "Host monitoring enabled. Select Remote to also listen here.")
+    : "Live monitoring is off.");
+  if (!active || !liveMonitorEnabled) {
+    updateMonitorLevel(0);
+    setMessage("#monitor-meter-message", "");
+  }
+}
+
+async function refreshStatus() {
+  try { updateStatus(await request("api/status")); }
+  catch (error) {
+    document.querySelector("#header-state").textContent = "OFFLINE";
+    document.querySelector("#status").textContent = `Status: ${error.message}`;
+    document.querySelector("#status-description").textContent = "Service unavailable";
+    document.querySelector("#footer-status").textContent = "Status: OFFLINE";
+    document.querySelector("#state-dot").classList.remove("running");
+    document.querySelector("#status-dot").classList.remove("running");
+    audioServiceActive = false;
+    document.querySelector("#live-monitor-enabled").setAttribute("aria-pressed", "false");
+    document.querySelector("#live-monitor-enabled").disabled = true;
+    document.querySelector("#listen-live-audio").disabled = true;
+    liveAudioError = null;
+    document.querySelector("#live-audio-status").classList.remove("warning");
+    document.querySelector("#live-audio-status").textContent = "Live monitoring is off.";
+    updateMonitorLevel(0);
+    setMessage("#monitor-meter-message", "");
+    if (liveAudioAbort) void stopBrowserAudio();
+  }
+}
+
+function appendBytes(left, right) {
+  const combined = new Uint8Array(left.length + right.length);
+  combined.set(left);
+  combined.set(right, left.length);
+  return combined;
+}
+
+function readLittleEndianInt(bytes, offset) {
+  return (bytes[offset] | (bytes[offset + 1] << 8)
+    | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
+}
+
+async function consumeLiveAudio(reader, context, signal) {
+  const ring = new Float32Array(Math.max(context.sampleRate * 2, 192000));
+  let readIndex = 0;
+  let writeIndex = 0;
+  let queued = 0;
+  let fractionalIndex = 0;
+  let inputSampleRate = context.sampleRate;
+  let pending = new Uint8Array(0);
+  let headerRead = false;
+  let node = null;
+
+  function enqueue(samples) {
+    for (const sample of samples) {
+      if (queued === ring.length) {
+        readIndex = (readIndex + 1) % ring.length;
+        queued--;
+      }
+      ring[writeIndex] = sample;
+      writeIndex = (writeIndex + 1) % ring.length;
+      queued++;
+    }
+  }
+
+  function createOutputNode() {
+    node = context.createScriptProcessor(2048, 0, 2);
+    const gain = context.createGain();
+    gain.gain.value = remoteMonitorVolume / 100;
+    node.onaudioprocess = event => {
+      const output = event.outputBuffer;
+      const channels = output.numberOfChannels;
+      const channelData = Array.from({ length: channels }, (_, channel) => output.getChannelData(channel));
+      for (let frame = 0; frame < output.length; frame++) {
+        let sample = 0;
+        if (queued > 1) {
+          const nextIndex = (readIndex + 1) % ring.length;
+          sample = ring[readIndex] + (ring[nextIndex] - ring[readIndex]) * fractionalIndex;
+          fractionalIndex += inputSampleRate / context.sampleRate;
+          const advance = Math.floor(fractionalIndex);
+          if (advance > 0) {
+            const consumed = Math.min(advance, queued - 1);
+            readIndex = (readIndex + consumed) % ring.length;
+            queued -= consumed;
+            fractionalIndex -= consumed;
+          }
+        }
+        for (let channel = 0; channel < channels; channel++) {
+          channelData[channel][frame] = sample;
+        }
+      }
+    };
+    node.connect(gain);
+    gain.connect(context.destination);
+    liveAudioNode = node;
+    liveAudioGain = gain;
+  }
+
+  while (!signal.aborted) {
+    const { value, done } = await reader.read();
+    if (done || signal.aborted) return;
+    pending = appendBytes(pending, value);
+
+    if (!headerRead) {
+      if (pending.length < 8) continue;
+      const signature = String.fromCharCode(...pending.subarray(0, 8));
+      if (signature !== "DPAUD001") throw new Error("Unrecognized live audio stream.");
+      pending = pending.subarray(8);
+      headerRead = true;
+      createOutputNode();
+    }
+
+    while (pending.length >= 8) {
+      const sampleRate = readLittleEndianInt(pending, 0);
+      const payloadLength = readLittleEndianInt(pending, 4);
+      if (sampleRate < 1 || payloadLength > 1048576 || payloadLength % 2 !== 0) {
+        throw new Error("Invalid live audio packet.");
+      }
+      if (pending.length < 8 + payloadLength) break;
+
+      inputSampleRate = sampleRate;
+      const samples = new Float32Array(payloadLength / 2);
+      const view = new DataView(pending.buffer, pending.byteOffset + 8, payloadLength);
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      enqueue(samples);
+      pending = pending.subarray(8 + payloadLength);
+    }
+  }
+}
+
+async function stopBrowserAudio() {
+  if (liveAudioStopping) return;
+  liveAudioStopping = true;
+  const abort = liveAudioAbort;
+  liveAudioAbort = null;
+  const reader = liveAudioReader;
+  liveAudioReader = null;
+  const node = liveAudioNode;
+  liveAudioNode = null;
+  const gain = liveAudioGain;
+  liveAudioGain = null;
+  const context = liveAudioContext;
+  liveAudioContext = null;
+  const listenSwitch = document.querySelector("#listen-live-audio");
+  listenSwitch.checked = false;
+  listenSwitch.disabled = true;
+  updateMonitorVolumeControl();
+  if (abort) abort.abort();
+  if (node) {
+    node.disconnect();
+    node.onaudioprocess = null;
+  }
+  if (gain) gain.disconnect();
+  if (reader) {
+    try { await reader.cancel(); } catch { /* The aborted fetch may already have closed the stream. */ }
+  }
+  if (context && context.state !== "closed") {
+    try { await context.close(); } catch { /* The browser may have closed the audio context already. */ }
+  }
+  liveAudioStopping = false;
+  listenSwitch.disabled =
+    !audioServiceActive || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true";
+  document.querySelector("#live-audio-status").textContent =
+    audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true"
+      ? "Host monitoring enabled. Select Remote to also listen here." : "Live monitoring is off.";
+}
+
+async function startBrowserAudio() {
+  const abort = new AbortController();
+  liveAudioAbort = abort;
+  const status = document.querySelector("#live-audio-status");
+  let streamError = null;
+  liveAudioError = null;
+  status.classList.remove("warning");
+  status.textContent = "Connecting remote audio…";
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error("This browser does not support live audio playback.");
+    const context = new AudioContextClass();
+    liveAudioContext = context;
+    await context.resume();
+    if (abort.signal.aborted) return;
+
+    const url = new URL("api/audio/live", new URL(".", window.location.href));
+    const headers = {};
+    if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+    const response = await fetch(url, { headers, signal: abort.signal });
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(message || `HTTP ${response.status}`);
+    }
+    if (abort.signal.aborted) return;
+    if (!response.body) throw new Error("This browser does not support streaming responses.");
+    const reader = response.body.getReader();
+    liveAudioReader = reader;
+    status.textContent = "Waiting for detected audio…";
+    await consumeLiveAudio(reader, context, abort.signal);
+    if (!abort.signal.aborted) throw new Error("Live audio stream ended. Select Remote to reconnect.");
+  } catch (error) {
+    if (!abort.signal.aborted) streamError = error.message;
+  } finally {
+    if (liveAudioAbort === abort) await stopBrowserAudio();
+  }
+  if (streamError) {
+    liveAudioError = streamError;
+    setMessage("#live-audio-status", streamError, true);
+  }
+}
+
+async function refreshDevices() {
+  try {
+    const devices = await request("api/devices");
+    setDeviceOptions("#input-device", devices.inputDevices, devices.selectedInputDevice);
+    setDeviceOptions("#output-device", devices.outputDevices, devices.selectedOutputDevice);
+    await refreshAudioFormats(devices.selectedAudioFormat);
+  } catch (error) { setMessage("#device-message", error.message, true); }
+}
+
+async function refreshSettings() {
+  try {
+    settings = await request("api/settings");
+    for (const id of optionIds) document.querySelector(`#${id}`).checked = Boolean(settings[id]);
+    document.documentElement.classList.toggle("light", !settings.darkMode);
+  } catch (error) { setMessage("#options-message", error.message, true); }
+}
+
+async function refreshLogs() {
+  const consoleElement = document.querySelector("#console");
+  const atBottom = consoleElement.scrollHeight - consoleElement.scrollTop - consoleElement.clientHeight < 30;
+  try {
+    const result = await request("api/logs");
+    consoleElement.textContent = result.entries.join("\n");
+    if (atBottom) consoleElement.scrollTop = consoleElement.scrollHeight;
+    document.querySelector("#console-state").textContent = "Live log";
+  } catch (error) { document.querySelector("#console-state").textContent = error.message; }
+}
+
+function setMessage(selector, message, error = false, durationMs = 0) {
+  const element = document.querySelector(selector);
+  let state = messageStates.get(element);
+  if (!state) {
+    state = { defaultText: element.textContent, timeout: null };
+    messageStates.set(element, state);
+  }
+  if (state.timeout !== null) {
+    clearTimeout(state.timeout);
+    state.timeout = null;
+  }
+  element.textContent = message;
+  element.classList.toggle("warning", error);
+  if (durationMs > 0) {
+    state.timeout = window.setTimeout(() => {
+      element.textContent = state.defaultText;
+      element.classList.remove("warning");
+      state.timeout = null;
+    }, durationMs);
+  }
+}
+
+async function runAction(path, messageTarget, successMessage) {
+  try {
+    await request(path, "POST", "{}");
+    setMessage(messageTarget, successMessage);
+  } catch (error) { setMessage(messageTarget, error.message, true); }
+  refreshStatus();
+  refreshLogs();
+}
+
+document.querySelector("#start").addEventListener("click", async () => {
+  await runAction("api/start", "#message", "Start requested.");
+});
+document.querySelector("#stop").addEventListener("click", async () => {
+  await runAction("api/stop", "#message", "Stop requested.");
+});
+document.querySelector("#live-monitor-enabled").addEventListener("click", async event => {
+  const enabled = event.currentTarget.getAttribute("aria-pressed") !== "true";
+  const form = new URLSearchParams({ enabled: String(enabled) });
+  event.currentTarget.disabled = true;
+  try {
+    await request("api/audio/live-monitor", "POST", form.toString(), "application/x-www-form-urlencoded");
+    await refreshStatus();
+  } catch (error) {
+    setMessage("#live-audio-status", error.message, true);
+    await refreshStatus();
+  }
+});
+document.querySelector("#listen-live-audio").addEventListener("change", event => {
+  if (event.currentTarget.checked) {
+    updateMonitorVolumeControl();
+    void startBrowserAudio();
+  } else {
+    void stopBrowserAudio();
+  }
+});
+
+function updateMonitorVolumeControl() {
+  const remote = document.querySelector("#listen-live-audio").checked;
+  const volume = remote ? remoteMonitorVolume : hostMonitorVolume;
+  document.querySelector("#monitor-volume-label").textContent = remote ? "Remote volume" : "Host volume";
+  document.querySelector("#monitor-volume").value = volume;
+  document.querySelector("#monitor-volume-value").textContent = `${volume}%`;
+}
+
+function updateMonitorLevel(level) {
+  const value = Math.max(0, Math.min(100, level));
+  const meter = document.querySelector("#monitor-level");
+  meter.setAttribute("aria-valuenow", String(value));
+  meter.setAttribute("aria-valuetext", value === 0 ? "Below -60 dBFS" : `${Math.round(value * .6 - 60)} dBFS`);
+  document.querySelector("#monitor-level-fill").style.clipPath = `inset(0 ${100 - value}% 0 0)`;
+}
+
+async function refreshMonitorLevel() {
+  if (monitorLevelRequestPending || !audioServiceActive
+      || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true") return;
+  monitorLevelRequestPending = true;
+  try {
+    const result = await request("api/audio/monitor-level");
+    if (audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true") {
+      updateMonitorLevel(result.level);
+      setMessage("#monitor-meter-message", "");
+    }
+  } catch (error) {
+    updateMonitorLevel(0);
+    if (audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true") {
+      setMessage("#monitor-meter-message", `Monitor level unavailable: ${error.message}`, true);
+    }
+  } finally {
+    monitorLevelRequestPending = false;
+  }
+}
+
+async function saveHostMonitorVolume() {
+  if (hostVolumeSaving) return;
+  hostVolumeSaving = true;
+  let failed = false;
+  while (pendingHostVolume !== null) {
+    const volume = pendingHostVolume;
+    pendingHostVolume = null;
+    try {
+      await request("api/audio/monitor-volume", "POST", new URLSearchParams({ volume }).toString(),
+        "application/x-www-form-urlencoded");
+      setMessage("#monitor-controls-message", "");
+    } catch (error) {
+      pendingHostVolume = null;
+      setMessage("#monitor-controls-message", `Host volume not saved: ${error.message}`, true);
+      failed = true;
+      break;
+    }
+  }
+  hostVolumeSaving = false;
+  if (failed) void refreshStatus();
+}
+
+document.querySelector("#monitor-volume").addEventListener("input", event => {
+  const volume = Number(event.currentTarget.value);
+  document.querySelector("#monitor-volume-value").textContent = `${volume}%`;
+  if (document.querySelector("#listen-live-audio").checked) {
+    remoteMonitorVolume = volume;
+    if (liveAudioGain) liveAudioGain.gain.value = volume / 100;
+  } else {
+    hostMonitorVolume = volume;
+    pendingHostVolume = volume;
+    void saveHostMonitorVolume();
+  }
+});
+
+document.querySelector("#save-devices").addEventListener("click", async () => {
+  const form = new URLSearchParams({
+    input: document.querySelector("#input-device").value,
+    output: document.querySelector("#output-device").value,
+    format: document.querySelector("#audio-format").value
+  });
+  try {
+    await request("api/audio-devices", "POST", form.toString(), "application/x-www-form-urlencoded");
+    setMessage("#device-message", "Audio selection saved. Start the repeater to apply it.",
+      false, SUCCESS_MESSAGE_DURATION_MS);
+  } catch (error) { setMessage("#device-message", error.message, true); }
+});
+
+document.querySelector("#input-device").addEventListener("change", () => refreshAudioFormats());
+document.querySelector("#output-device").addEventListener("change", () => refreshAudioFormats());
+
+document.querySelector("#save-options").addEventListener("click", async () => {
+  const values = {};
+  for (const id of optionIds) values[id] = String(document.querySelector(`#${id}`).checked);
+  const form = new URLSearchParams(values);
+  try {
+    await request("api/settings", "POST", form.toString(), "application/x-www-form-urlencoded");
+    await refreshSettings();
+    setMessage("#options-message", "Options saved. Mode changes take effect after restarting the repeater.",
+      false, SUCCESS_MESSAGE_DURATION_MS);
+    await refreshLogs();
+  } catch (error) { setMessage("#options-message", error.message, true); }
+});
+
+document.querySelector("#open-settings").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const current = await request("api/settings");
+    for (const id of settingsBooleanIds) document.querySelector(`#${id}`).checked = current[id];
+    for (const id of settingsNumberIds) document.querySelector(`#${id}`).value = current[id];
+    for (const id of [...settingsBooleanIds, ...settingsNumberIds]) {
+      const value = current.defaults[id];
+      document.querySelector(`[data-default="${id}"]`).textContent =
+        `Default: ${typeof value === "boolean" ? (value ? "on" : "off") : value}`;
+    }
+    document.querySelector("#recording-destination").textContent = current.recordingDestination;
+    document.querySelector("#marker-audio-status").textContent = current.customMarker ? "Custom sound" : "Bundled sound";
+    document.querySelector("#marker-file").value = "";
+    document.querySelector("#marker-default").checked = false;
+    setMessage("#settings-message", "");
+    document.querySelector("#settings-dialog").showModal();
+  } catch (error) { setMessage("#options-message", error.message, true); }
+  finally { button.disabled = false; }
+});
+
+document.querySelector("#marker-file").addEventListener("change", () => {
+  if (document.querySelector("#marker-file").files.length) document.querySelector("#marker-default").checked = false;
+});
+document.querySelector("#marker-default").addEventListener("change", event => {
+  if (event.currentTarget.checked) document.querySelector("#marker-file").value = "";
+});
+document.querySelector("#cancel-settings").addEventListener("click", () => {
+  document.querySelector("#settings-dialog").close();
+});
+document.querySelector("#settings-dialog").addEventListener("cancel", event => {
+  if (settingsSaving) event.preventDefault();
+});
+document.querySelector("#settings-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const values = {};
+  for (const id of settingsBooleanIds) values[id] = String(document.querySelector(`#${id}`).checked);
+  for (const id of settingsNumberIds) values[id] = document.querySelector(`#${id}`).value;
+  const file = document.querySelector("#marker-file").files[0];
+  if (file && file.size > 10 * 1024 * 1024) {
+    setMessage("#settings-message", "Marker WAV must be at most 10 MiB.", true);
+    return;
+  }
+  const saveButton = formElement.querySelector('button[type="submit"]');
+  settingsSaving = true;
+  saveButton.disabled = true;
+  document.querySelector("#cancel-settings").disabled = true;
+  try {
+    if (file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      values.markerAudio = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      if (!values.markerAudio) throw new Error("Select a non-empty PCM WAV file.");
+    } else if (document.querySelector("#marker-default").checked) {
+      values.markerAudio = "";
+    }
+    await request("api/settings", "POST", new URLSearchParams(values).toString(), "application/x-www-form-urlencoded");
+    document.querySelector("#settings-dialog").close();
+    await refreshSettings();
+    setMessage("#options-message", "Settings saved.", false, SUCCESS_MESSAGE_DURATION_MS);
+  } catch (error) { setMessage("#settings-message", error.message, true); }
+  finally {
+    settingsSaving = false;
+    saveButton.disabled = false;
+    document.querySelector("#cancel-settings").disabled = false;
+  }
+});
+
+document.querySelector("#probe").addEventListener("click", () => {
+  runAction("api/audio/probe", "#tools-message", "Audio probe started; see Console Output.");
+});
+document.querySelector("#playback-settings").addEventListener("click", () => {
+  runAction("api/audio/playback-settings", "#tools-message", "Playback settings opened on the service computer.");
+});
+document.querySelector("#recording-settings").addEventListener("click", () => {
+  runAction("api/audio/recording-settings", "#tools-message", "Recording settings opened on the service computer.");
+});
+
+document.querySelector("#clear-console").addEventListener("click", async () => {
+  try {
+    await request("api/logs/clear", "POST", "{}");
+    document.querySelector("#console").textContent = "";
+    document.querySelector("#console-state").textContent = "Console cleared";
+  } catch (error) { document.querySelector("#console-state").textContent = error.message; }
+});
+
+document.querySelector("#apply-token").addEventListener("click", async () => {
+  bearerToken = document.querySelector("#token").value;
+  document.querySelector("#token").value = "";
+  await Promise.all([refreshStatus(), refreshDevices(), refreshSettings(), refreshLogs()]);
+  setMessage("#auth-message", "Token applied to this page session.");
+});
+
+refreshStatus();
+refreshDevices();
+refreshSettings();
+refreshLogs();
+setInterval(refreshStatus, 1500);
+setInterval(refreshLogs, 2000);
+setInterval(refreshMonitorLevel, 125);

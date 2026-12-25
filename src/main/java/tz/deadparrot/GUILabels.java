@@ -17,18 +17,21 @@ public class GUILabels {
     public static final String MARKER_MODE_CHECKBOX = "Marker Mode";
     public static final String KEEP_RECORDINGS_CHECKBOX = "Keep Recordings";
     public static final String PRINT_SETTINGS_CHECKBOX = "Print Settings on Start";
-    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX = "Open OS Recording Settings";
+    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX = "Open OS Recording settings on repeater start";
     public static final String EASTER_EGG_CHECKBOX = "Easter Egg";
     public static final String DARK_MODE_CHECKBOX = "Dark Mode";
+    public static final String LIVE_AUDIO_MONITOR_CHECKBOX = "Live Audio Monitor";
 
     // Tooltips
     public static final String SPY_MODE_CHECKBOX_TOOLTIP = "Enable spy mode - automatically enables keep recordings and disables marker mode.";
     public static final String MARKER_MODE_CHECKBOX_TOOLTIP = "Enable marker mode - only plays audio marker at set intervals.";
     public static final String KEEP_RECORDINGS_CHECKBOX_TOOLTIP = "Keep all recorded audio files permanently.";
     public static final String PRINT_SETTINGS_CHECKBOX_TOOLTIP = "Print Settings on Start";
-    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP = "Open OS sound recording settings on start.";
+    public static final String OPEN_OS_RECORDING_SETTINGS_CHECKBOX_TOOLTIP = "Open OS sound recording settings when the repeater starts.";
     public static final String EASTER_EGG_CHECKBOX_TOOLTIP = "Activate the Easter Egg!";
     public static final String DARK_MODE_CHECKBOX_TOOLTIP = "Enable Dark Mode for the interface.";
+    public static final String LIVE_AUDIO_MONITOR_CHECKBOX_TOOLTIP =
+            "Play detected audio through the host output and make it available to web listeners.";
 
     /**
      * Save Directory Panel
@@ -72,7 +75,7 @@ public class GUILabels {
     // Labels
     public static final String INPUT_DEVICE_LABEL = "Input Device:";
     public static final String OUTPUT_DEVICE_LABEL = "Output Device:";
-    public static final String AUDIO_FORMAT_LABEL = "Audio Format:";
+    public static final String INPUT_AUDIO_FORMAT_LABEL = "Input Audio Format:";
 
     // Tooltips
     public static final String INPUT_DEVICE_TOOLTIP = "Select the audio input (recording) device to use.";

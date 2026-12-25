@@ -12,18 +12,33 @@ import tz.deadparrot.utils.AudioDeviceManager;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.LineUnavailableException;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 public class Processor {
     private AudioRecorder audioRecorder;
     private Listener listener;
+    private AudioMarker audioMarker;
+    private final AtomicBoolean shutdownRequested = new AtomicBoolean(false);
+    private final AtomicReference<CaptureState> captureMode = new AtomicReference<>(new CaptureState(CaptureMode.OFF));
 
-    public void init() {
+    public synchronized void init() {
+        init(true);
+    }
+
+    synchronized void init(boolean startRepeater) {
+        if (shutdownRequested.get()) {
+            return;
+        }
 
         SystemUtils.detectOSandSetPaths(true);
-        applySettings();
-        initializeComponents();
-        setupShutdownHook();
+        if (startRepeater) {
+            startMode();
+        }
+        if (Settings.LIVE_MONITOR_ENABLED && listener == null) {
+            initializeComponents();
+        }
 
         try {
             new AudioResourcesPreloader().copyMarkerToTemp();
@@ -32,7 +47,10 @@ public class Processor {
         }
     }
 
-    private void applySettings() {
+    synchronized void startMode() {
+        if (shutdownRequested.get()) {
+            throw new IllegalStateException("The audio processor is shutting down.");
+        }
 
         if (Settings.SPY_MODE) {
             Settings.KEEP_RECORDINGS = true;
@@ -41,8 +59,9 @@ public class Processor {
         }
 
         if (Settings.MARKER_MODE) {
-            new AudioMarker().runMarkerMode(this);
-        } else if (!Settings.SPY_MODE && !Settings.MARKER_MODE) {
+            audioMarker = new AudioMarker();
+            audioMarker.runMarkerMode();
+        } else if (!Settings.SPY_MODE) {
             log.info(Constants.RUNNING_IN_STANDARD_MODE);
         }
 
@@ -64,6 +83,46 @@ public class Processor {
         if (Settings.PRINT_SETTINGS) {
             Printer.printCurrentSettingsV2();
         }
+        if (!Settings.MARKER_MODE) {
+            if (listener == null) {
+                initializeComponents();
+            }
+            captureMode.set(new CaptureState(Settings.SPY_MODE ? CaptureMode.SPY : CaptureMode.NORMAL));
+        }
+    }
+
+    synchronized void stopMode() {
+        captureMode.set(new CaptureState(CaptureMode.OFF));
+        if (audioMarker != null) {
+            audioMarker.shutdown();
+            audioMarker = null;
+        }
+    }
+
+    synchronized void ensureMonitoring() {
+        if (shutdownRequested.get()) {
+            throw new IllegalStateException("The audio processor is shutting down.");
+        }
+        if (listener == null) {
+            initializeComponents();
+        }
+    }
+
+    synchronized void stopMonitoring() {
+        if (audioMarker != null && listener != null) {
+            audioRecorder.shutdown();
+            listener.shutdown();
+            audioRecorder = null;
+            listener = null;
+        }
+    }
+
+    boolean isRecordingEnabled() {
+        return captureMode.get().mode() != CaptureMode.OFF;
+    }
+
+    synchronized boolean isListening() {
+        return listener != null;
     }
 
     private void initializeComponents() {
@@ -80,10 +139,17 @@ public class Processor {
             if (Settings.SELECTED_AUDIO_FORMAT != null) {
                 // Parse the format string (e.g., "44100 Hz, 16-bit, 2 ch")
                 selectedFormat = parseAudioFormatString(Settings.SELECTED_AUDIO_FORMAT);
+            } else {
+                java.util.List<AudioFormat> availableFormats =
+                        AudioDeviceManager.getSupportedFormatsForInputDevice(inputDevice);
+                if (!availableFormats.isEmpty()) {
+                    selectedFormat = availableFormats.get(0);
+                }
             }
 
-            audioRecorder = new AudioRecorder(inputDevice, selectedFormat);
+            audioRecorder = new AudioRecorder(inputDevice, selectedFormat, captureMode);
             listener = new Listener(audioRecorder, inputDevice, selectedFormat);
+            listener.setDaemon(true);
             listener.start();
         } catch (LineUnavailableException e) {
             log.error(Constants.LINE_UNAVAILABLE, e);
@@ -109,16 +175,16 @@ public class Processor {
     }
 
 
-    private void setupShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown));
-    }
-
-    void shutdown() {
+    synchronized void shutdown() {
+        shutdownRequested.set(true);
+        captureMode.set(new CaptureState(CaptureMode.OFF));
         log.info(Constants.SHUTTING_DOWN);
+        if (audioMarker != null) {
+            audioMarker.shutdown();
+        }
         if (audioRecorder != null) {
             audioRecorder.shutdown();
         }
-
         if (listener != null) {
             listener.shutdown();
         }

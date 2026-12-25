@@ -1,42 +1,47 @@
 package tz.deadparrot;
 
 import lombok.extern.slf4j.Slf4j;
+import java.util.concurrent.locks.LockSupport;
 
 @Slf4j
 public class AudioMarker {
 
-    AudioPlayer player;
-    Processor subProcessor;
+    volatile AudioPlayer player;
+    private volatile boolean running;
+    private Thread markerThread;
 
-    public void runMarkerMode(Processor processor) {
-        this.subProcessor = processor;
-        int procCounter = 0;
-        log.info(Constants.RUNNING_IN_MARKER_MODE);
-        log.info(Settings.MARKER_ENABLED);
-        player = new AudioPlayer();
+    public void runMarkerMode() {
+        running = true;
+        markerThread = new Thread(() -> {
+            int procCounter = 0;
+            log.info(Constants.RUNNING_IN_MARKER_MODE);
+            log.info("Marker is enabled at {}ms interval", Settings.MARKER_TIME);
+            player = new AudioPlayer();
 
-        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdownMarkerMode));
+            while (running && !Thread.currentThread().isInterrupted()) {
+                procCounter++;
+                log.info(Constants.MARKER_COUNT + procCounter);
+                player.playMarker();
 
-        while (!Thread.currentThread().isInterrupted()) {
-            procCounter++;
-            log.info(Constants.MARKER_COUNT + procCounter);
-            player.playMarker();
-
-            try {
-                Thread.sleep(Settings.MARKER_TIME);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
+                LockSupport.parkNanos(Settings.MARKER_TIME * 1_000_000L);
+                if (Thread.interrupted()) {
+                    Thread.currentThread().interrupt();
+                }
             }
-        }
+        }, "DeadParrot-Marker");
+        markerThread.setDaemon(true);
+        markerThread.start();
     }
 
-    private void shutdownMarkerMode() {
-        log.info(Constants.SHUTTING_DOWN);
+    public void shutdown() {
+        running = false;
         if (player != null) {
+            player.shutdown();
             player.stopAndDelete();
         }
-        subProcessor.logShutdownMessage();
+        if (markerThread != null) {
+            markerThread.interrupt();
+        }
     }
 
 }

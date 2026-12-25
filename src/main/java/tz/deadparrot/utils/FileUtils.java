@@ -44,14 +44,17 @@ public class FileUtils {
     private static File checkSaveDestinationAndReturnFile() {
 
         String timestamp = LocalDateTime.now().format(Constants.TIMESTAMP_FORMAT);
-        File outputFile = null;
-
+        String directory = null;
         if (Settings.SAVE_RECORDINGS_TO_DESKTOP) {
-            outputFile = new File(Settings.OUTPUT_DESKTOP_FOLDER_PATH + Constants.FILENAME_PREFIX + timestamp + Constants.FILENAME_EXTENSION);
+            directory = Settings.OUTPUT_DESKTOP_FOLDER_PATH;
         } else if (Settings.SAVE_RECORDINGS_TO_CUSTOM_DIR) {
-            outputFile = new File(Settings.CUSTOM_RECORDINGS_DIRECTORY + Constants.FILENAME_PREFIX + timestamp + Constants.FILENAME_EXTENSION);
+            directory = Settings.CUSTOM_RECORDINGS_DIRECTORY;
         }
-        return outputFile;
+        if (directory == null || directory.isBlank()) {
+            log.error("No recording destination is configured.");
+            return null;
+        }
+        return new File(directory, Constants.FILENAME_PREFIX + timestamp + Constants.FILENAME_EXTENSION);
     }
 
     public static void openDestinationFolder() {
