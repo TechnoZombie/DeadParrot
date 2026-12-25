@@ -117,6 +117,14 @@ public class Processor {
         }
     }
 
+    static AudioFormat chooseDefaultAudioFormat(
+            AudioDeviceManager.AudioDevice inputDevice,
+            AudioDeviceManager.AudioDevice outputDevice) {
+        java.util.List<AudioFormat> compatibleFormats =
+                AudioDeviceManager.getCompatibleFormats(inputDevice, outputDevice);
+        return compatibleFormats.isEmpty() ? null : compatibleFormats.get(0);
+    }
+
     boolean isRecordingEnabled() {
         return captureMode.get().mode() != CaptureMode.OFF;
     }
@@ -140,11 +148,14 @@ public class Processor {
                 // Parse the format string (e.g., "44100 Hz, 16-bit, 2 ch")
                 selectedFormat = parseAudioFormatString(Settings.SELECTED_AUDIO_FORMAT);
             } else {
-                java.util.List<AudioFormat> availableFormats =
-                        AudioDeviceManager.getSupportedFormatsForInputDevice(inputDevice);
-                if (!availableFormats.isEmpty()) {
-                    selectedFormat = availableFormats.get(0);
+                AudioDeviceManager.AudioDevice outputDevice = null;
+                if (Settings.SELECTED_OUTPUT_DEVICE != null) {
+                    java.util.List<AudioDeviceManager.AudioDevice> outputDevices =
+                            AudioDeviceManager.getOutputDevices();
+                    outputDevice = AudioDeviceManager.findDeviceByName(
+                            Settings.SELECTED_OUTPUT_DEVICE, outputDevices);
                 }
+                selectedFormat = chooseDefaultAudioFormat(inputDevice, outputDevice);
             }
 
             audioRecorder = new AudioRecorder(inputDevice, selectedFormat, captureMode);

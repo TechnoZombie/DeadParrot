@@ -20,13 +20,19 @@ import java.net.URLDecoder;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
 public final class WebControlServer implements AutoCloseable {
+    private static final int MAX_LIVE_STREAMS = 4;
+
     private final RepeaterController controller;
     private HttpServer server;
     private ExecutorService executor;
+    private volatile ExecutorService streamExecutor;
+    private final Semaphore liveStreamSlots = new Semaphore(MAX_LIVE_STREAMS);
     private InetAddress bindAddress;
 
     public WebControlServer(RepeaterController controller) {
@@ -57,6 +63,11 @@ public final class WebControlServer implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
+        streamExecutor = Executors.newFixedThreadPool(MAX_LIVE_STREAMS, runnable -> {
+            Thread thread = new Thread(runnable, "DeadParrot-WebAudio");
+            thread.setDaemon(true);
+            return thread;
+        });
         created.setExecutor(executor);
         created.start();
         server = created;
@@ -65,6 +76,7 @@ public final class WebControlServer implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
+        boolean exchangeHandedOff = false;
         try {
             if (!validRequestOrigin(exchange)) {
                 sendText(exchange, 421, "Unrecognized request host or origin.");
@@ -238,7 +250,30 @@ public final class WebControlServer implements AutoCloseable {
                 sendJson(exchange, 200,
                         "{\"liveMonitorEnabled\":" + controller.isLiveMonitorEnabled() + "}");
             } else if ("GET".equals(method) && "/api/audio/live".equals(path)) {
-                streamLiveAudio(exchange);
+                if (!liveStreamSlots.tryAcquire()) {
+                    sendText(exchange, 503, "Too many live audio clients.");
+                    return;
+                }
+                ExecutorService streams = streamExecutor;
+                try {
+                    if (streams == null) {
+                        throw new RejectedExecutionException("Live audio service is stopping.");
+                    }
+                    streams.execute(() -> {
+                        try {
+                            streamLiveAudio(exchange);
+                        } catch (IOException e) {
+                            log.debug("Live audio client disconnected: {}", e.getMessage());
+                        } finally {
+                            exchange.close();
+                            liveStreamSlots.release();
+                        }
+                    });
+                    exchangeHandedOff = true;
+                } catch (RejectedExecutionException e) {
+                    liveStreamSlots.release();
+                    sendText(exchange, 503, "Live audio service is unavailable.");
+                }
                 return;
             } else if ("POST".equals(method) && "/api/logs/clear".equals(path)) {
                 WebLogBuffer.clear();
@@ -324,7 +359,9 @@ public final class WebControlServer implements AutoCloseable {
             log.warn("Web control request failed: {}", e.getMessage());
             sendText(exchange, 500, "Request failed.");
         } finally {
-            exchange.close();
+            if (!exchangeHandedOff) {
+                exchange.close();
+            }
         }
     }
 
@@ -403,7 +440,7 @@ public final class WebControlServer implements AutoCloseable {
             int originPort = originUri.getPort() < 0 ? 80 : originUri.getPort();
             return "http".equalsIgnoreCase(originUri.getScheme())
                     && originUri.getHost() != null
-                    && originUri.getHost().equalsIgnoreCase(requestHost)
+                    && sameHost(originUri.getHost(), requestHost)
                     && originPort == requestPort;
         } catch (IllegalArgumentException e) {
             return false;
@@ -416,27 +453,20 @@ public final class WebControlServer implements AutoCloseable {
             if ("localhost".equals(normalized)) {
                 return true;
             }
-            if (normalized.matches("[0-9.]+") || normalized.matches("[0-9a-f:]+")) {
-                try {
-                    return InetAddress.getByName(normalized).isLoopbackAddress();
-                } catch (IOException e) {
-                    return false;
-                }
-            }
-            return false;
-        }
-        if (normalized.equalsIgnoreCase(bindAddress.getHostAddress())) {
-            return true;
+            InetAddress requestedAddress = parseNumericAddress(host);
+            return requestedAddress != null && requestedAddress.isLoopbackAddress();
         }
         if (bindAddress.isAnyLocalAddress() && "localhost".equals(normalized)) {
             return true;
         }
-        if (!bindAddress.isAnyLocalAddress()
-                || !(normalized.matches("[0-9.]+") || normalized.matches("[0-9a-f:]+"))) {
+        InetAddress requestedAddress = parseNumericAddress(host);
+        if (requestedAddress == null) {
             return false;
         }
+        if (!bindAddress.isAnyLocalAddress()) {
+            return bindAddress.equals(requestedAddress);
+        }
         try {
-            InetAddress requestedAddress = InetAddress.getByName(normalized);
             var interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 var addresses = interfaces.nextElement().getInetAddresses();
@@ -450,6 +480,51 @@ public final class WebControlServer implements AutoCloseable {
             return false;
         }
         return false;
+    }
+
+    private boolean sameHost(String first, String second) {
+        if (first.equalsIgnoreCase(second)) {
+            return true;
+        }
+        InetAddress firstAddress = parseNumericAddress(first);
+        InetAddress secondAddress = parseNumericAddress(second);
+        return firstAddress != null && firstAddress.equals(secondAddress);
+    }
+
+    private InetAddress parseNumericAddress(String host) {
+        String literal = host;
+        if (literal.startsWith("[") || literal.endsWith("]")) {
+            if (!literal.startsWith("[") || !literal.endsWith("]")) {
+                return null;
+            }
+            literal = literal.substring(1, literal.length() - 1);
+        }
+        try {
+            if (literal.indexOf(':') >= 0) {
+                if (!literal.matches("[0-9a-fA-F:.]+")) {
+                    return null;
+                }
+                return InetAddress.getByName(literal);
+            }
+            String[] octets = literal.split("\\.", -1);
+            if (octets.length != 4) {
+                return null;
+            }
+            byte[] address = new byte[4];
+            for (int i = 0; i < octets.length; i++) {
+                if (!octets[i].matches("[0-9]{1,3}")) {
+                    return null;
+                }
+                int value = Integer.parseInt(octets[i]);
+                if (value > 255) {
+                    return null;
+                }
+                address[i] = (byte) value;
+            }
+            return InetAddress.getByAddress(address);
+        } catch (IOException | NumberFormatException e) {
+            return null;
+        }
     }
 
     private boolean authorized(HttpExchange exchange) {
@@ -630,6 +705,10 @@ public final class WebControlServer implements AutoCloseable {
         if (executor != null) {
             executor.shutdownNow();
             executor = null;
+        }
+        if (streamExecutor != null) {
+            streamExecutor.shutdownNow();
+            streamExecutor = null;
         }
     }
 }

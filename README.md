@@ -241,13 +241,13 @@ With Node.js installed, run the browser control tests separately (they are not i
 node --test src\test\web\monitor-volume.test.js
 ```
 
-Run all configured verification checks and coverage requirements:
+Run all configured verification checks:
 
 ```bash
 mvn verify
 ```
 
-The JaCoCo report is generated at `target/site/jacoco/index.html`. Tests use simulated audio devices and injectable process launchers where real hardware or OS integration is not required.
+Tests use simulated audio devices and injectable process launchers where real hardware or OS integration is not required.
 
 ## Troubleshooting
 
