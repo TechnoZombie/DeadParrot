@@ -11,6 +11,7 @@ function createPage() {
   const elements = new Map();
   const posts = [];
   let reject = false;
+  let rejectSettingsLoad = false;
   const values = {
     spyMode: false, markerMode: false, keepRecordings: true, printSettings: true, darkMode: true,
     openOSRecordingSettings: false, easterEgg: false, playMarker: false,
@@ -20,13 +21,19 @@ function createPage() {
   values.defaults = { ...values };
   function element(selector) {
     if (!elements.has(selector)) {
-      elements.set(selector, {
+      const mockElement = Object.assign(new EventTarget(), {
         checked: false, disabled: false, value: "", textContent: "", files: [], listeners: {},
         classList: { toggle() {}, remove() {} },
-        addEventListener(type, listener) { this.listeners[type] = listener; },
+        addEventListener(type, listener) {
+          this.listeners[type] = listener;
+          EventTarget.prototype.addEventListener.call(this, type, event => {
+            this.lastEventResult = listener(event);
+          });
+        },
         querySelector() { return element("#save-settings"); },
         showModal() { this.open = true; }, close() { this.open = false; }
       });
+      elements.set(selector, mockElement);
     }
     return elements.get(selector);
   }
@@ -40,12 +47,44 @@ function createPage() {
         posts.push(new URLSearchParams(options.body));
         if (reject) return { ok: false, headers: { get: () => "text/plain" }, text: async () => "Invalid marker" };
       }
+      if (options.method === "GET" && rejectSettingsLoad) {
+        return { ok: false, headers: { get: () => "text/plain" }, text: async () => "Settings unavailable" };
+      }
       return { ok: true, headers: { get: () => "application/json" }, text: async () => JSON.stringify(values) };
     }
   });
   vm.runInContext(source.slice(0, startup), context);
-  return { element, posts, reject() { reject = true; } };
+  return {
+    element, posts,
+    reject() { reject = true; },
+    rejectSettingsLoad() { rejectSettingsLoad = true; }
+  };
 }
+
+test("settings button is re-enabled after real click dispatch and can reopen after cancel", async () => {
+  const page = createPage();
+  const open = page.element("#open-settings");
+  open.dispatchEvent(new Event("click"));
+  assert.equal(open.disabled, true);
+  await open.lastEventResult;
+  assert.equal(open.disabled, false);
+  page.element("#cancel-settings").dispatchEvent(new Event("click"));
+  assert.equal(page.element("#settings-dialog").open, false);
+  open.dispatchEvent(new Event("click"));
+  await open.lastEventResult;
+  assert.equal(open.disabled, false);
+  assert.equal(page.element("#settings-dialog").open, true);
+});
+
+test("settings button is re-enabled when loading settings fails", async () => {
+  const page = createPage();
+  page.rejectSettingsLoad();
+  const open = page.element("#open-settings");
+  open.dispatchEvent(new Event("click"));
+  await open.lastEventResult;
+  assert.equal(open.disabled, false);
+  assert.equal(page.element("#options-message").textContent, "Settings unavailable");
+});
 
 test("settings open with defaults, cancel without saving, and upload only on save", async () => {
   const page = createPage();

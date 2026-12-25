@@ -514,7 +514,8 @@ document.querySelector("#save-options").addEventListener("click", async () => {
 });
 
 document.querySelector("#open-settings").addEventListener("click", async event => {
-  event.currentTarget.disabled = true;
+  const button = event.currentTarget;
+  button.disabled = true;
   try {
     const current = await request("api/settings");
     for (const id of settingsBooleanIds) document.querySelector(`#${id}`).checked = current[id];
@@ -531,7 +532,7 @@ document.querySelector("#open-settings").addEventListener("click", async event =
     setMessage("#settings-message", "");
     document.querySelector("#settings-dialog").showModal();
   } catch (error) { setMessage("#options-message", error.message, true); }
-  finally { event.currentTarget.disabled = false; }
+  finally { button.disabled = false; }
 });
 
 document.querySelector("#marker-file").addEventListener("change", () => {
