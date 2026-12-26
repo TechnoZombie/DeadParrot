@@ -122,7 +122,7 @@ Unknown options and `--help` stop startup with an informational or error log. GU
 | `CaptureMode` | Recording state: `OFF`, `NORMAL`, or `SPY` |
 | `CaptureState` | Immutable atomic wrapper used to change recording state independently of the rest of the processor |
 | `MonitorAudio` | Calculates meter level and scales host-monitor PCM samples |
-| `LiveAudioBroadcaster` | Converts detected audio to mono PCM16 and fan-outs it to browser subscriptions |
+| `LiveAudioBroadcaster` | Converts detected audio to PCM16, preserving mono and stereo layouts, and fan-outs it to browser subscriptions |
 
 ### Java Sound and resources
 
@@ -243,7 +243,7 @@ sequenceDiagram
         opt live monitor enabled
             R->>H: scaled PCM
             R->>B: PCM buffer
-            B->>W: mono PCM16 stream
+            B->>W: mono/stereo PCM16 stream
         end
     end
     R->>R: silence or maximum duration
@@ -307,10 +307,10 @@ Host live monitoring and remote browser listening are separate controls:
 Browser audio uses `LiveAudioBroadcaster`:
 
 1. `AudioRecorder` publishes each live buffer.
-2. The broadcaster averages channels into mono PCM16.
+2. The broadcaster converts one-channel and two-channel input to little-endian PCM16; stereo channels are preserved as interleaved left/right samples. Inputs with more than two channels are averaged into mono.
 3. Each subscriber receives at most 12 queued packets.
 4. An overflow replaces the oldest queued packet.
-5. `/api/audio/live` sends an 8-byte `DPAUD001` header, then 32-bit sample rate and payload length fields, followed by little-endian PCM16 bytes.
+5. `/api/audio/live` sends an 8-byte `DPAUD002` header. Each packet contains 32-bit sample rate, channel count, and payload length fields, followed by interleaved little-endian PCM16 bytes. Channel count is `1` for mono or `2` for stereo.
 
 The browser decodes the stream with `Fetch`, `ReadableStream`, `AudioContext`, and a resampling script processor. Remote playback stops independently of host monitoring.
 
@@ -532,7 +532,7 @@ Static settings are simple and fast but create process-wide coupling. Components
 - Remote binding requires an environment-supplied bearer token.
 - Audio configuration changes require stopping the repeater.
 - Browser streaming quality depends on network timing and packet overflow behavior.
-- Live browser audio uses mono PCM16 conversion and does not preserve multi-channel layouts.
+- Live browser audio preserves mono and stereo layouts; inputs with more than two channels are converted to mono.
 - The HTTP server is in-process and cannot be horizontally scaled.
 - `deadparrot.settings` is process-working-directory-relative.
 - Marker and repeater components are not Spring-managed, so lifecycle behavior is explicit and thread-oriented.
