@@ -61,8 +61,11 @@ class AudioRecorderMonitoringTest {
         TestPlayer player = new TestPlayer();
         AudioRecorder recorder = new AudioRecorder(mode, player);
         try {
+            List<Boolean> states = new java.util.ArrayList<>();
             run(recorder, mode, List.of(CaptureMode.OFF, CaptureMode.SPY, CaptureMode.SPY,
-                    CaptureMode.OFF, CaptureMode.SPY, CaptureMode.OFF));
+                    CaptureMode.OFF, CaptureMode.SPY, CaptureMode.OFF), states);
+            assertEquals(List.of(false, false, true, true, false, true), states);
+            assertFalse(recorder.isRecording());
             assertEquals(24, player.audio.size());
             try (var files = Files.list(directory)) {
                 List<byte[]> recordings = files.map(path -> {
@@ -102,6 +105,40 @@ class AudioRecorderMonitoringTest {
         }
     }
 
+    @Test
+    void recordingStatusClearsWhenInputFails() throws Exception {
+        configure();
+        AtomicReference<CaptureState> mode = new AtomicReference<>(new CaptureState(CaptureMode.SPY));
+        AudioRecorder recorder = new AudioRecorder(mode, new TestPlayer());
+        InputStream input = new InputStream() {
+            private boolean first = true;
+
+            @Override
+            public int read() {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public int read(byte[] bytes, int offset, int length) throws java.io.IOException {
+                if (first) {
+                    first = false;
+                    java.util.Arrays.fill(bytes, offset, offset + 4, (byte) 0);
+                    return 4;
+                }
+                assertTrue(recorder.isRecording());
+                throw new java.io.IOException("input failed");
+            }
+        };
+        try (AudioInputStream audio = new AudioInputStream(input,
+                new AudioFormat(16000, 16, 1, true, false), javax.sound.sampled.AudioSystem.NOT_SPECIFIED)) {
+            assertThrows(java.io.IOException.class,
+                    () -> recorder.recordWithMonitoring(audio, new AtomicBoolean(), new AtomicBoolean(true)));
+            assertFalse(recorder.isRecording());
+        } finally {
+            recorder.shutdown();
+        }
+    }
+
     private void configure() {
         Settings.KEEP_RECORDINGS = true;
         Settings.SAVE_RECORDINGS_TO_DESKTOP = false;
@@ -112,6 +149,11 @@ class AudioRecorderMonitoringTest {
 
     private void run(AudioRecorder recorder, AtomicReference<CaptureState> mode, List<CaptureMode> modes)
             throws Exception {
+        run(recorder, mode, modes, new java.util.ArrayList<>());
+    }
+
+    private void run(AudioRecorder recorder, AtomicReference<CaptureState> mode, List<CaptureMode> modes,
+                     List<Boolean> states) throws Exception {
         InputStream input = new InputStream() {
             private int index;
 
@@ -125,6 +167,7 @@ class AudioRecorderMonitoringTest {
                 if (index == modes.size()) {
                     return -1;
                 }
+                states.add(recorder.isRecording());
                 CaptureMode next = modes.get(index);
                 if (mode.get().mode() != next) {
                     mode.set(new CaptureState(next));

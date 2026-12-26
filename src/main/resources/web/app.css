@@ -111,9 +111,10 @@ input[type="password"], input[type="number"], select {
 .monitor-meter-scale span:nth-child(4) { left: 83.33%; }
 .monitor-meter-scale span:nth-child(5) { right: 0; transform: none; }
 .monitor-audio-controls .message:empty { display: none; }
-.status-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 5px; }
+.status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 10px 12px; background: var(--panel-raised); border: 1px solid var(--border); border-radius: 5px; }
+.status-indicator { display: inline-flex; align-items: center; gap: 8px; }
+.status-indicator .dot { flex: 0 0 9px; }
 .status-line strong { font-size: 13px; letter-spacing: .25px; }
-.status-description { margin-left: auto; color: var(--muted); font-size: 12px; text-align: right; }
 .option-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; }
 .check { display: flex; align-items: center; gap: 9px; min-height: 34px; color: var(--text); cursor: pointer; }
 .check input { width: 15px; height: 15px; accent-color: var(--accent); }
@@ -163,6 +164,5 @@ dialog small { color: var(--muted); }
 @media (max-width: 420px) {
   .settings-field { grid-template-columns: 1fr; }
   .option-grid { grid-template-columns: 1fr; }
-  .status-description { display: none; }
   .brand h1 { font-size: 18px; }
 }

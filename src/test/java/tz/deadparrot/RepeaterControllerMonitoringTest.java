@@ -70,6 +70,38 @@ class RepeaterControllerMonitoringTest {
     }
 
     @Test
+    void recordingStatusRequiresEnabledModeAndActiveCapture() throws Exception {
+        Settings.LIVE_MONITOR_ENABLED = false;
+        java.util.concurrent.atomic.AtomicBoolean enabled = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean recording = new java.util.concurrent.atomic.AtomicBoolean();
+        TestProcessor processor = new TestProcessor() {
+            @Override
+            boolean isRecordingEnabled() {
+                return enabled.get();
+            }
+
+            @Override
+            synchronized boolean isRecording() {
+                return recording.get();
+            }
+        };
+        RepeaterController controller = new RepeaterController(() -> processor);
+        try {
+            assertTrue(controller.start());
+            awaitState(controller, State.RUNNING);
+            assertFalse(controller.isRecording());
+            enabled.set(true);
+            assertFalse(controller.isRecording());
+            recording.set(true);
+            assertTrue(controller.isRecording());
+            enabled.set(false);
+            assertFalse(controller.isRecording());
+        } finally {
+            controller.stop();
+        }
+    }
+
+    @Test
     void stoppingRepeaterTransitionsBeforeAllowingAnotherStart() throws Exception {
         Settings.LIVE_MONITOR_ENABLED = false;
         CountDownLatch shutdownStarted = new CountDownLatch(1);

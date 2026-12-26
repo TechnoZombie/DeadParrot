@@ -41,7 +41,7 @@
                 <label class="audio-target" title="Remote also plays audio in this browser; host playback continues.">
                   <span>Host</span>
                   <input id="listen-live-audio" class="visually-hidden" type="checkbox" role="switch"
-                         aria-label="Listen on remote device" aria-describedby="remote-audio-help" disabled>
+                         aria-label="Listen on remote device" aria-describedby="remote-audio-help" checked disabled>
                   <span class="audio-switch-track" aria-hidden="true"></span>
                   <span>Remote</span>
                 </label>
@@ -64,18 +64,13 @@
               <div class="monitor-meter-scale" aria-hidden="true">
                 <span>-60</span><span>-40</span><span>-20</span><span>-10</span><span>0 dBFS</span>
               </div>
-              <p id="monitor-controls-message" class="message" role="status"></p>
               <p id="monitor-meter-message" class="message" role="status"></p>
             </div>
-            <div class="status-line">
-              <span id="status-dot" class="dot"></span>
-              <strong id="status">Status: CONNECTING</strong>
-              <span id="status-description" class="status-description">Waiting for service</span>
+            <div class="status-line" aria-label="Service and audio status">
+              <span class="status-indicator"><strong>SERVICE</strong><span id="service-dot" class="dot" aria-hidden="true"></span><span id="service-status">Connecting</span></span>
+              <span class="status-indicator"><strong>MONITOR</strong><span id="monitor-dot" class="dot" aria-hidden="true"></span><span id="monitor-status">Connecting</span></span>
+              <span class="status-indicator"><strong>RECORDING</strong><span id="capture-dot" class="dot" aria-hidden="true"></span><span id="capture-status">Connecting</span></span>
             </div>
-            <p id="message" class="message" role="status"></p>
-            <p id="live-audio-status" class="message" role="status">
-              MONITOR plays on the host. Select Remote to also listen here.
-            </p>
           </div>
         </section>
 

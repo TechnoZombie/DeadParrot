@@ -29,6 +29,7 @@ public class AudioRecorder {
     volatile Thread audioRecorderThread;
     WaveWriterUtil waveWriterUtil = new WaveWriterUtil();
     private volatile AtomicBoolean activeRecording;
+    private volatile boolean recording;
     private volatile boolean shuttingDown;
     private volatile Future<?> lastPlayback;
     private final AtomicReference<CaptureState> captureMode;
@@ -175,10 +176,12 @@ public class AudioRecorder {
                 if (segment != null && segment.state != mode) {
                     RecordingSegment completed = segment;
                     segment = null;
+                    recording = false;
                     finishSegment(completed, pendingReplay);
                 }
                 if (mode.mode() != CaptureMode.OFF && segment == null) {
                     segment = new RecordingSegment(mode, format);
+                    recording = true;
                 }
                 if (segment != null) {
                     segment.output.write(buffer, 0, bytesRead);
@@ -205,6 +208,7 @@ public class AudioRecorder {
             }
 
         } finally {
+            recording = false;
             try {
                 if (segment != null) {
                     finishSegment(segment, pendingReplay);
@@ -220,6 +224,10 @@ public class AudioRecorder {
                 }
             }
         }
+    }
+
+    boolean isRecording() {
+        return recording;
     }
 
     private final class RecordingSegment {

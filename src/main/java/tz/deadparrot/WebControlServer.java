@@ -553,6 +553,7 @@ public final class WebControlServer implements AutoCloseable {
                 + ",\"hostMonitorVolume\":" + controller.getHostMonitorVolume()
                 + ",\"repeaterEnabled\":" + controller.isRepeaterEnabled()
                 + ",\"recordingEnabled\":" + controller.isRecordingEnabled()
+                + ",\"recording\":" + controller.isRecording()
                 + ",\"listening\":" + controller.isListening()
                 + ",\"audioBackend\":\"host-java-sound\",\"browserAudioAvailable\":true,\"error\":"
                 + (error == null ? "null" : "\"" + jsonEscape(error) + "\"") + "}";

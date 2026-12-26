@@ -150,9 +150,11 @@ Authorization: Bearer <token>
 
 The web server uses HTTP and does not provide TLS. Do not expose it on an untrusted network.
 
-Press **MONITOR** next to START and STOP in the GUI or web app to listen to detected input without recording. In the web app, switch from **Host** to **Remote** to also hear the stream in that browser; switching back stops browser playback but leaves host playback enabled. START and STOP independently enable and disable the selected repeater mode, including during a transmission; a recording contains only audio captured while that mode was enabled. Spy mode keeps the recording without replay, while standard mode replays it after the transmission ends. Marker mode remains independent of monitoring.
+Press **MONITOR** next to START and STOP in the GUI or web app to listen to detected input without recording. In the web app, **Remote** is selected by default and also plays the stream in that browser; switching to **Host** stops browser playback but leaves host playback enabled. The selection remains in place when monitoring is stopped. If monitoring is already running when the page opens, switch to Host and back to Remote to start browser playback. START and STOP independently enable and disable the selected repeater mode, including during a transmission; a recording contains only audio captured while that mode was enabled. Spy mode keeps the recording without replay, while standard mode replays it after the transmission ends. Marker mode remains independent of monitoring.
 
 The web app's volume slider follows the **Host/Remote** switch. Host volume is shared with the desktop control; remote volume affects only that browser. Each retains its own level, and neither changes recordings or repeater playback. Volume settings last for the current host process or browser page session, respectively. The green-to-red input meter shows the incoming RMS level from -60 to 0 dBFS before either volume control, including when muted; it is not a calibrated analog VU meter.
+
+Below the input meter, **SERVICE** indicates whether the web service is reachable, **MONITOR** indicates whether live monitoring is on, and **RECORDING** shows Off, Idle (enabled and waiting), or Recording. Status updates are polled every 1 second, so brief recordings may not appear.
 
 The browser does not access the user's microphone. Monitoring resets to off when DeadParrot restarts. Stop both the repeater and monitoring before changing input, output, or format selections.
 

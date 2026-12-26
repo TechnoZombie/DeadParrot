@@ -343,6 +343,10 @@ public final class RepeaterController {
         return processor != null && processor.isRecordingEnabled();
     }
 
+    public synchronized boolean isRecording() {
+        return processor != null && processor.isRecordingEnabled() && processor.isRecording();
+    }
+
     public synchronized boolean isListening() {
         return processor != null && processor.isListening();
     }
