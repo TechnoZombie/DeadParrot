@@ -391,8 +391,9 @@ public final class WebControlServer implements AutoCloseable {
                         continue;
                     }
                     writeLittleEndianInt(output, packet.sampleRate());
-                    writeLittleEndianInt(output, packet.pcm16Mono().length);
-                    output.write(packet.pcm16Mono());
+                    writeLittleEndianInt(output, packet.channels());
+                    writeLittleEndianInt(output, packet.pcm16().length);
+                    output.write(packet.pcm16());
                     output.flush();
                 }
             }

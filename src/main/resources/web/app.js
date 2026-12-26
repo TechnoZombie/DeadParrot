@@ -159,7 +159,9 @@ function readLittleEndianInt(bytes, offset) {
 }
 
 async function consumeLiveAudio(reader, context, signal) {
-  const ring = new Float32Array(Math.max(context.sampleRate * 2, 192000));
+  const ringLength = Math.max(context.sampleRate * 2, 192000);
+  const leftRing = new Float32Array(ringLength);
+  const rightRing = new Float32Array(ringLength);
   let readIndex = 0;
   let writeIndex = 0;
   let queued = 0;
@@ -169,14 +171,21 @@ async function consumeLiveAudio(reader, context, signal) {
   let headerRead = false;
   let node = null;
 
-  function enqueue(samples) {
-    for (const sample of samples) {
-      if (queued === ring.length) {
-        readIndex = (readIndex + 1) % ring.length;
+  function enqueue(samples, channels) {
+    const frameCount = channels === 1 ? samples.length : samples.length / 2;
+    for (let frame = 0; frame < frameCount; frame++) {
+      if (queued === leftRing.length) {
+        readIndex = (readIndex + 1) % leftRing.length;
         queued--;
       }
-      ring[writeIndex] = sample;
-      writeIndex = (writeIndex + 1) % ring.length;
+      if (channels === 1) {
+        leftRing[writeIndex] = samples[frame];
+        rightRing[writeIndex] = samples[frame];
+      } else {
+        leftRing[writeIndex] = samples[frame * 2];
+        rightRing[writeIndex] = samples[frame * 2 + 1];
+      }
+      writeIndex = (writeIndex + 1) % leftRing.length;
       queued++;
     }
   }
@@ -190,22 +199,23 @@ async function consumeLiveAudio(reader, context, signal) {
       const channels = output.numberOfChannels;
       const channelData = Array.from({ length: channels }, (_, channel) => output.getChannelData(channel));
       for (let frame = 0; frame < output.length; frame++) {
-        let sample = 0;
+        let left = 0;
+        let right = 0;
         if (queued > 1) {
-          const nextIndex = (readIndex + 1) % ring.length;
-          sample = ring[readIndex] + (ring[nextIndex] - ring[readIndex]) * fractionalIndex;
+          const nextIndex = (readIndex + 1) % leftRing.length;
+          left = leftRing[readIndex] + (leftRing[nextIndex] - leftRing[readIndex]) * fractionalIndex;
+          right = rightRing[readIndex] + (rightRing[nextIndex] - rightRing[readIndex]) * fractionalIndex;
           fractionalIndex += inputSampleRate / context.sampleRate;
           const advance = Math.floor(fractionalIndex);
           if (advance > 0) {
             const consumed = Math.min(advance, queued - 1);
-            readIndex = (readIndex + consumed) % ring.length;
+            readIndex = (readIndex + consumed) % leftRing.length;
             queued -= consumed;
             fractionalIndex -= consumed;
           }
         }
-        for (let channel = 0; channel < channels; channel++) {
-          channelData[channel][frame] = sample;
-        }
+        channelData[0][frame] = left;
+        channelData[1][frame] = right;
       }
     };
     node.connect(gain);
@@ -222,28 +232,31 @@ async function consumeLiveAudio(reader, context, signal) {
     if (!headerRead) {
       if (pending.length < 8) continue;
       const signature = String.fromCharCode(...pending.subarray(0, 8));
-      if (signature !== "DPAUD001") throw new Error("Unrecognized live audio stream.");
+      if (signature !== "DPAUD002") throw new Error("Unrecognized live audio stream.");
       pending = pending.subarray(8);
       headerRead = true;
       createOutputNode();
     }
 
-    while (pending.length >= 8) {
+    while (pending.length >= 12) {
       const sampleRate = readLittleEndianInt(pending, 0);
-      const payloadLength = readLittleEndianInt(pending, 4);
-      if (sampleRate < 1 || payloadLength > 1048576 || payloadLength % 2 !== 0) {
+      const channels = readLittleEndianInt(pending, 4);
+      const payloadLength = readLittleEndianInt(pending, 8);
+      if (sampleRate < 1 || (channels !== 1 && channels !== 2)
+          || payloadLength > 1048576 || payloadLength % (2 * channels) !== 0) {
         throw new Error("Invalid live audio packet.");
       }
-      if (pending.length < 8 + payloadLength) break;
+      if (pending.length < 12 + payloadLength) break;
 
       inputSampleRate = sampleRate;
-      const samples = new Float32Array(payloadLength / 2);
-      const view = new DataView(pending.buffer, pending.byteOffset + 8, payloadLength);
+      const frameCount = payloadLength / (2 * channels);
+      const samples = new Float32Array(frameCount * channels);
+      const view = new DataView(pending.buffer, pending.byteOffset + 12, payloadLength);
       for (let i = 0; i < samples.length; i++) {
         samples[i] = view.getInt16(i * 2, true) / 32768;
       }
-      enqueue(samples);
-      pending = pending.subarray(8 + payloadLength);
+      enqueue(samples, channels);
+      pending = pending.subarray(12 + payloadLength);
     }
   }
 }

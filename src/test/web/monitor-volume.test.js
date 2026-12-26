@@ -51,7 +51,7 @@ function createPage() {
         let reads = 0;
         return { ok: true, body: { getReader: () => ({
           read: () => ++reads === 1
-            ? Promise.resolve({ value: Uint8Array.from(Buffer.from("DPAUD001")), done: false })
+            ? Promise.resolve({ value: Uint8Array.from(Buffer.from("DPAUD002")), done: false })
             : new Promise(resolve => { finishRead = resolve; }),
           cancel: async () => { if (finishRead) finishRead({ done: true }); }
         }) } };
