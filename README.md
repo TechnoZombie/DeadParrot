@@ -77,6 +77,49 @@ The native Android companion provides the same repeater controls as the web pane
 - Upload a PCM WAV marker or restore the bundled marker.
 - Keep monitoring active when the app is in the background or the screen is locked.
 
+#### Build the APK
+
+The Android app uses JDK 17 or later (JDK 21 recommended) and Android SDK platform 36.
+
+1. Install Android Studio or the Android SDK command-line tools and set `ANDROID_HOME` to the SDK directory.
+2. From the repository root, set `sdk.dir` in `local.properties` only if `ANDROID_HOME` is not configured:
+
+```properties
+sdk.dir=C:\\Users\\YourName\\AppData\\Local\\Android\\Sdk
+```
+
+3. Build the debug APK:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+The APK is written to `app\build\outputs\apk\debug\app-debug.apk`.
+
+##### Run the build from IntelliJ IDEA
+
+The build can be assigned to IntelliJ's run configuration menu so that it starts from the **Run** button in the IDE header.
+
+1. Open the Android project in IntelliJ IDEA.
+2. In the project root, create `build-apk.ps1` with:
+
+```powershell
+Set-Location "D:\Coding\DeadParrot\android-control"
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+Replace both paths with the locations used on your machine.
+
+3. Open **Run > Edit Configurations**.
+4. Click **+**, choose **Shell Script** (or **PowerShell** if that option is available), and name the configuration `Build Android APK`.
+5. Set **Interpreter** to `powershell.exe`, or select the PowerShell executable on your system.
+6. Set **Script** to the full path of `build-apk.ps1`, or select **Script text** and paste the script above.
+7. Set the working directory to the Android project directory.
+8. Apply the configuration and select **Build Android APK** in the IDE header.
+9. Click the **Run**/play button to build and test the app and produce the debug APK.
+
 ## Quick Start
 
 ### Requirements
