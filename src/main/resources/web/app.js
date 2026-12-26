@@ -6,8 +6,7 @@ let liveAudioReader = null;
 let liveAudioContext = null;
 let liveAudioNode = null;
 let liveAudioGain = null;
-let liveAudioStopping = false;
-let liveAudioError = null;
+let liveAudioStopping = null;
 let audioServiceActive = false;
 let hostMonitorVolume = 100;
 let remoteMonitorVolume = 100;
@@ -16,12 +15,20 @@ let hostVolumeSaving = false;
 let monitorLevelRequestPending = false;
 let settingsSaving = false;
 const messageStates = new WeakMap();
-const SUCCESS_MESSAGE_DURATION_MS = 4000;
+const SUCCESS_MESSAGE_DURATION_MS = 4000; // Temporary success-message duration.
 const optionIds = ["spyMode", "markerMode", "keepRecordings"];
 const settingsBooleanIds = ["printSettings", "darkMode", "openOSRecordingSettings", "easterEgg", "playMarker"];
 const settingsNumberIds = ["soundDetectionSensitivity", "silenceThreshold", "silenceDurationMs",
   "maxRecordingTimeMs", "markerTime"];
 
+/**
+ * Sends an authenticated JSON or form request and returns the parsed JSON response.
+ * @param {string} path API path relative to the current page.
+ * @param {string} method HTTP method to use.
+ * @param {string|null} body Optional request body.
+ * @param {string|null} contentType Optional body content type.
+ * @returns {Promise<object>} Parsed API response.
+ */
 async function request(path, method = "GET", body = null, contentType = null) {
   const headers = {};
   const options = { method, headers };
@@ -47,6 +54,12 @@ async function request(path, method = "GET", body = null, contentType = null) {
   catch { throw new Error(`API request ${url.pathname} returned invalid JSON.`); }
 }
 
+/**
+ * Populates a select element with available devices and restores a selection.
+ * @param {string} selector CSS selector for the select element.
+ * @param {string[]} devices Device names to offer.
+ * @param {string|null} selectedDevice Device name that should be selected.
+ */
 function setDeviceOptions(selector, devices, selectedDevice) {
   const select = document.querySelector(selector);
   select.replaceChildren(new Option("System Default", ""));
@@ -54,6 +67,10 @@ function setDeviceOptions(selector, devices, selectedDevice) {
   select.value = selectedDevice || "";
 }
 
+/**
+ * Refreshes the audio format options for the currently selected devices.
+ * @param {string|null} savedAudioFormat Audio format to restore after refresh.
+ */
 async function refreshAudioFormats(savedAudioFormat = null) {
   const requestId = ++audioFormatRequest;
   const select = document.querySelector("#audio-format");
@@ -80,6 +97,23 @@ async function refreshAudioFormats(savedAudioFormat = null) {
   }
 }
 
+/**
+ * Updates a named status label and its associated colored status dot.
+ * @param {string} name Status element name.
+ * @param {string} text Text to display.
+ * @param {string} color Dot color state.
+ */
+function setStatusLight(name, text, color) {
+  document.querySelector(`#${name}-status`).textContent = text;
+  const dot = document.querySelector(`#${name}-dot`);
+  dot.classList.toggle("running", color === "green");
+  dot.classList.toggle("failed", color === "red");
+}
+
+/**
+ * Applies the service status response to controls and status indicators.
+ * @param {object} status Service status data.
+ */
 function updateStatus(status) {
   const state = status.state || "UNKNOWN";
   const active = status.active;
@@ -88,17 +122,19 @@ function updateStatus(status) {
   const transitioning = state === "STARTING" || state === "STOPPING";
   const failed = state === "FAILED";
   document.querySelector("#header-state").textContent = state;
-  document.querySelector("#status").textContent = `Status: ${state}`;
-  document.querySelector("#status-description").textContent =
-    failed ? (status.error || "Startup failed") : repeaterEnabled ? "Repeater active" : active ? "Monitoring" : "Repeater stopped";
+  setStatusLight("service", "On", "green");
+  const monitoring = active && !failed && Boolean(status.liveMonitorEnabled);
+  setStatusLight("monitor", monitoring ? "On" : "Off", monitoring ? "green" : "red");
+  const recordingEnabled = active && !failed && Boolean(status.recordingEnabled);
+  const recording = recordingEnabled && Boolean(status.recording);
+  const recordingText = recording ? "Recording" : recordingEnabled ? "Idle" : "Off";
+  setStatusLight("capture", recordingText, recording ? "green" : recordingEnabled ? "amber" : "red");
   document.querySelector("#footer-status").textContent = `Status: ${state}`;
-  document.querySelector("#recording-status").textContent = status.recordingEnabled ? "Active" : "Idle";
+  document.querySelector("#recording-status").textContent = recordingText;
   document.querySelector("#listener-status").textContent = status.listening ? "Active" : "Idle";
-  for (const selector of ["#state-dot", "#status-dot"]) {
-    const dot = document.querySelector(selector);
-    dot.classList.toggle("running", active && !failed);
-    dot.classList.toggle("failed", failed);
-  }
+  const stateDot = document.querySelector("#state-dot");
+  stateDot.classList.toggle("running", active && !failed);
+  stateDot.classList.toggle("failed", failed);
   document.querySelector("#start").disabled = transitioning || repeaterEnabled;
   document.querySelector("#stop").disabled = transitioning || !repeaterEnabled;
   const liveMonitorEnabled = Boolean(status.liveMonitorEnabled);
@@ -110,42 +146,44 @@ function updateStatus(status) {
   monitorButton.setAttribute("aria-pressed", String(liveMonitorEnabled));
   monitorButton.disabled = transitioning;
   const listenSwitch = document.querySelector("#listen-live-audio");
-  listenSwitch.disabled = liveAudioStopping || !active || !liveMonitorEnabled;
+  listenSwitch.disabled = Boolean(liveAudioStopping) || !active || !liveMonitorEnabled;
   if ((!active || !liveMonitorEnabled) && liveAudioAbort) void stopBrowserAudio();
-  if (!active || !liveMonitorEnabled) liveAudioError = null;
-  const audioStatus = document.querySelector("#live-audio-status");
-  audioStatus.classList.toggle("warning", Boolean(liveAudioError));
-  audioStatus.textContent = liveAudioError || (active && liveMonitorEnabled
-    ? (liveAudioReader ? "Monitoring on host and remote." : liveAudioAbort ? "Connecting remote audio…" : "Host monitoring enabled. Select Remote to also listen here.")
-    : "Live monitoring is off.");
   if (!active || !liveMonitorEnabled) {
     updateMonitorLevel(0);
     setMessage("#monitor-meter-message", "");
   }
 }
 
+/**
+ * Fetches and applies the current service status.
+ */
 async function refreshStatus() {
   try { updateStatus(await request("api/status")); }
   catch (error) {
     document.querySelector("#header-state").textContent = "OFFLINE";
-    document.querySelector("#status").textContent = `Status: ${error.message}`;
-    document.querySelector("#status-description").textContent = "Service unavailable";
     document.querySelector("#footer-status").textContent = "Status: OFFLINE";
     document.querySelector("#state-dot").classList.remove("running");
-    document.querySelector("#status-dot").classList.remove("running");
+    setStatusLight("service", "Off", "red");
+    setStatusLight("monitor", "Off", "red");
+    setStatusLight("capture", "Off", "red");
+    document.querySelector("#recording-status").textContent = "Off";
+    document.querySelector("#listener-status").textContent = "Off";
     audioServiceActive = false;
     document.querySelector("#live-monitor-enabled").setAttribute("aria-pressed", "false");
     document.querySelector("#live-monitor-enabled").disabled = true;
     document.querySelector("#listen-live-audio").disabled = true;
-    liveAudioError = null;
-    document.querySelector("#live-audio-status").classList.remove("warning");
-    document.querySelector("#live-audio-status").textContent = "Live monitoring is off.";
     updateMonitorLevel(0);
     setMessage("#monitor-meter-message", "");
     if (liveAudioAbort) void stopBrowserAudio();
   }
 }
 
+/**
+ * Combines two byte arrays into a newly allocated array.
+ * @param {Uint8Array} left Bytes to place first.
+ * @param {Uint8Array} right Bytes to append.
+ * @returns {Uint8Array} Combined bytes.
+ */
 function appendBytes(left, right) {
   const combined = new Uint8Array(left.length + right.length);
   combined.set(left);
@@ -153,11 +191,23 @@ function appendBytes(left, right) {
   return combined;
 }
 
+/**
+ * Reads an unsigned 32-bit integer encoded in little-endian format.
+ * @param {Uint8Array} bytes Source byte array.
+ * @param {number} offset Zero-based starting offset.
+ * @returns {number} Decoded unsigned integer.
+ */
 function readLittleEndianInt(bytes, offset) {
   return (bytes[offset] | (bytes[offset + 1] << 8)
     | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 }
 
+/**
+ * Reads and decodes the live audio stream, resamples it, and plays it in the browser.
+ * @param {ReadableStreamDefaultReader} reader Stream reader for live audio packets.
+ * @param {AudioContext} context Browser audio context used for playback.
+ * @param {AbortSignal} signal Signal used to stop playback.
+ */
 async function consumeLiveAudio(reader, context, signal) {
   const ringLength = Math.max(context.sampleRate * 2, 192000);
   const leftRing = new Float32Array(ringLength);
@@ -171,6 +221,11 @@ async function consumeLiveAudio(reader, context, signal) {
   let headerRead = false;
   let node = null;
 
+  /**
+   * Adds mono or stereo PCM samples to the playback ring buffers.
+   * @param {Float32Array} samples PCM sample values.
+   * @param {number} channels Number of audio channels.
+   */
   function enqueue(samples, channels) {
     const frameCount = channels === 1 ? samples.length : samples.length / 2;
     for (let frame = 0; frame < frameCount; frame++) {
@@ -190,6 +245,9 @@ async function consumeLiveAudio(reader, context, signal) {
     }
   }
 
+  /**
+   * Creates and connects the browser audio node that outputs buffered samples.
+   */
   function createOutputNode() {
     node = context.createScriptProcessor(2048, 0, 2);
     const gain = context.createGain();
@@ -261,51 +319,51 @@ async function consumeLiveAudio(reader, context, signal) {
   }
 }
 
-async function stopBrowserAudio() {
-  if (liveAudioStopping) return;
-  liveAudioStopping = true;
-  const abort = liveAudioAbort;
-  liveAudioAbort = null;
-  const reader = liveAudioReader;
-  liveAudioReader = null;
-  const node = liveAudioNode;
-  liveAudioNode = null;
-  const gain = liveAudioGain;
-  liveAudioGain = null;
-  const context = liveAudioContext;
-  liveAudioContext = null;
-  const listenSwitch = document.querySelector("#listen-live-audio");
-  listenSwitch.checked = false;
-  listenSwitch.disabled = true;
-  updateMonitorVolumeControl();
-  if (abort) abort.abort();
-  if (node) {
-    node.disconnect();
-    node.onaudioprocess = null;
-  }
-  if (gain) gain.disconnect();
-  if (reader) {
-    try { await reader.cancel(); } catch { /* The aborted fetch may already have closed the stream. */ }
-  }
-  if (context && context.state !== "closed") {
-    try { await context.close(); } catch { /* The browser may have closed the audio context already. */ }
-  }
-  liveAudioStopping = false;
-  listenSwitch.disabled =
-    !audioServiceActive || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true";
-  document.querySelector("#live-audio-status").textContent =
-    audioServiceActive && document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") === "true"
-      ? "Host monitoring enabled. Select Remote to also listen here." : "Live monitoring is off.";
+/**
+ * Stops browser live-audio playback and releases all playback resources.
+ * @returns {Promise<void>} Promise that resolves after playback cleanup completes.
+ */
+function stopBrowserAudio() {
+  if (liveAudioStopping) return liveAudioStopping;
+  liveAudioStopping = Promise.resolve().then(async () => {
+    const abort = liveAudioAbort;
+    liveAudioAbort = null;
+    const reader = liveAudioReader;
+    liveAudioReader = null;
+    const node = liveAudioNode;
+    liveAudioNode = null;
+    const gain = liveAudioGain;
+    liveAudioGain = null;
+    const context = liveAudioContext;
+    liveAudioContext = null;
+    const listenSwitch = document.querySelector("#listen-live-audio");
+    listenSwitch.disabled = true;
+    if (abort) abort.abort();
+    if (node) {
+      node.disconnect();
+      node.onaudioprocess = null;
+    }
+    if (gain) gain.disconnect();
+    if (reader) {
+      try { await reader.cancel(); } catch { /* The aborted fetch may already have closed the stream. */ }
+    }
+    if (context && context.state !== "closed") {
+      try { await context.close(); } catch { /* The browser may have closed the audio context already. */ }
+    }
+    liveAudioStopping = null;
+    listenSwitch.disabled =
+      !audioServiceActive || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true";
+  });
+  return liveAudioStopping;
 }
 
+/**
+ * Starts a browser audio context and streams remote live audio for playback.
+ */
 async function startBrowserAudio() {
   const abort = new AbortController();
   liveAudioAbort = abort;
-  const status = document.querySelector("#live-audio-status");
   let streamError = null;
-  liveAudioError = null;
-  status.classList.remove("warning");
-  status.textContent = "Connecting remote audio…";
   try {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) throw new Error("This browser does not support live audio playback.");
@@ -326,20 +384,23 @@ async function startBrowserAudio() {
     if (!response.body) throw new Error("This browser does not support streaming responses.");
     const reader = response.body.getReader();
     liveAudioReader = reader;
-    status.textContent = "Waiting for detected audio…";
     await consumeLiveAudio(reader, context, abort.signal);
     if (!abort.signal.aborted) throw new Error("Live audio stream ended. Select Remote to reconnect.");
   } catch (error) {
-    if (!abort.signal.aborted) streamError = error.message;
+    if (!abort.signal.aborted) streamError = error;
   } finally {
     if (liveAudioAbort === abort) await stopBrowserAudio();
   }
   if (streamError) {
-    liveAudioError = streamError;
-    setMessage("#live-audio-status", streamError, true);
+    document.querySelector("#listen-live-audio").checked = false;
+    updateMonitorVolumeControl();
+    console.error("Remote audio failed:", streamError);
   }
 }
 
+/**
+ * Refreshes the input, output, and audio format selections.
+ */
 async function refreshDevices() {
   try {
     const devices = await request("api/devices");
@@ -349,6 +410,9 @@ async function refreshDevices() {
   } catch (error) { setMessage("#device-message", error.message, true); }
 }
 
+/**
+ * Loads settings for the main options panel and applies the page theme.
+ */
 async function refreshSettings() {
   try {
     settings = await request("api/settings");
@@ -357,6 +421,9 @@ async function refreshSettings() {
   } catch (error) { setMessage("#options-message", error.message, true); }
 }
 
+/**
+ * Refreshes the console output and preserves the user's scroll position.
+ */
 async function refreshLogs() {
   const consoleElement = document.querySelector("#console");
   const atBottom = consoleElement.scrollHeight - consoleElement.scrollTop - consoleElement.clientHeight < 30;
@@ -368,6 +435,13 @@ async function refreshLogs() {
   } catch (error) { document.querySelector("#console-state").textContent = error.message; }
 }
 
+/**
+ * Displays a status or error message and optionally restores its default text later.
+ * @param {string} selector CSS selector for the message element.
+ * @param {string} message Text to display.
+ * @param {boolean} error Whether to style the message as an error.
+ * @param {number} durationMs Delay before restoring the default text, or zero to persist.
+ */
 function setMessage(selector, message, error = false, durationMs = 0) {
   const element = document.querySelector(selector);
   let state = messageStates.get(element);
@@ -386,46 +460,66 @@ function setMessage(selector, message, error = false, durationMs = 0) {
       element.textContent = state.defaultText;
       element.classList.remove("warning");
       state.timeout = null;
-    }, durationMs);
+    }, durationMs); // Temporary-message restore delay.
   }
 }
 
-async function runAction(path, messageTarget, successMessage) {
+/**
+ * Executes a service POST action and refreshes status and log output afterward.
+ * @param {string} path API path to call.
+ * @param {string|null} messageTarget Optional message element selector.
+ * @param {string} successMessage Message to show after success.
+ */
+async function runAction(path, messageTarget = null, successMessage = "") {
   try {
     await request(path, "POST", "{}");
-    setMessage(messageTarget, successMessage);
-  } catch (error) { setMessage(messageTarget, error.message, true); }
+    if (messageTarget) setMessage(messageTarget, successMessage);
+  } catch (error) {
+    if (messageTarget) setMessage(messageTarget, error.message, true);
+    else console.error(`Action ${path} failed:`, error);
+  }
   refreshStatus();
   refreshLogs();
 }
 
 document.querySelector("#start").addEventListener("click", async () => {
-  await runAction("api/start", "#message", "Start requested.");
+  await runAction("api/start");
 });
 document.querySelector("#stop").addEventListener("click", async () => {
-  await runAction("api/stop", "#message", "Stop requested.");
+  await runAction("api/stop");
 });
 document.querySelector("#live-monitor-enabled").addEventListener("click", async event => {
-  const enabled = event.currentTarget.getAttribute("aria-pressed") !== "true";
+  const button = event.currentTarget;
+  const enabled = button.getAttribute("aria-pressed") !== "true";
   const form = new URLSearchParams({ enabled: String(enabled) });
-  event.currentTarget.disabled = true;
+  button.disabled = true;
   try {
     await request("api/audio/live-monitor", "POST", form.toString(), "application/x-www-form-urlencoded");
     await refreshStatus();
+    if (enabled && document.querySelector("#listen-live-audio").checked) {
+      if (liveAudioStopping) await liveAudioStopping;
+      if (audioServiceActive && button.getAttribute("aria-pressed") === "true" &&
+          document.querySelector("#listen-live-audio").checked && !liveAudioAbort) {
+        void startBrowserAudio();
+      }
+    }
   } catch (error) {
-    setMessage("#live-audio-status", error.message, true);
+    console.error("Monitor setting not saved:", error);
     await refreshStatus();
   }
 });
 document.querySelector("#listen-live-audio").addEventListener("change", event => {
+  updateMonitorVolumeControl();
   if (event.currentTarget.checked) {
-    updateMonitorVolumeControl();
     void startBrowserAudio();
   } else {
     void stopBrowserAudio();
   }
 });
 
+/**
+ * Synchronizes the monitor volume label and slider with the selected volume source.
+ */
 function updateMonitorVolumeControl() {
   const remote = document.querySelector("#listen-live-audio").checked;
   const volume = remote ? remoteMonitorVolume : hostMonitorVolume;
@@ -434,6 +528,10 @@ function updateMonitorVolumeControl() {
   document.querySelector("#monitor-volume-value").textContent = `${volume}%`;
 }
 
+/**
+ * Updates the monitor level meter using a percentage from zero to 100.
+ * @param {number} level Monitor level percentage.
+ */
 function updateMonitorLevel(level) {
   const value = Math.max(0, Math.min(100, level));
   const meter = document.querySelector("#monitor-level");
@@ -442,6 +540,9 @@ function updateMonitorLevel(level) {
   document.querySelector("#monitor-level-fill").style.clipPath = `inset(0 ${100 - value}% 0 0)`;
 }
 
+/**
+ * Fetches the current monitor level and updates the meter when polling is enabled.
+ */
 async function refreshMonitorLevel() {
   if (monitorLevelRequestPending || !audioServiceActive
       || document.querySelector("#live-monitor-enabled").getAttribute("aria-pressed") !== "true") return;
@@ -462,6 +563,9 @@ async function refreshMonitorLevel() {
   }
 }
 
+/**
+ * Saves the latest pending host monitor volume and coalesces repeated save requests.
+ */
 async function saveHostMonitorVolume() {
   if (hostVolumeSaving) return;
   hostVolumeSaving = true;
@@ -472,10 +576,9 @@ async function saveHostMonitorVolume() {
     try {
       await request("api/audio/monitor-volume", "POST", new URLSearchParams({ volume }).toString(),
         "application/x-www-form-urlencoded");
-      setMessage("#monitor-controls-message", "");
     } catch (error) {
       pendingHostVolume = null;
-      setMessage("#monitor-controls-message", `Host volume not saved: ${error.message}`, true);
+      console.error("Host volume not saved:", error);
       failed = true;
       break;
     }
@@ -624,10 +727,11 @@ document.querySelector("#apply-token").addEventListener("click", async () => {
   setMessage("#auth-message", "Token applied to this page session.");
 });
 
+updateMonitorVolumeControl();
 refreshStatus();
 refreshDevices();
 refreshSettings();
 refreshLogs();
-setInterval(refreshStatus, 1500);
-setInterval(refreshLogs, 2000);
-setInterval(refreshMonitorLevel, 125);
+setInterval(refreshStatus, 1000); // Status light update frequency.
+setInterval(refreshLogs, 2000); // Console log update frequency.
+setInterval(refreshMonitorLevel, 100); // Monitor level update frequency.

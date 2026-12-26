@@ -55,6 +55,7 @@ class WebMonitoringTest {
                             .timeout(Duration.ofSeconds(5)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, status.statusCode());
+            assertTrue(status.body().contains("\"recording\":false"));
             HttpResponse<String> rejected = client.send(
                     HttpRequest.newBuilder(URI.create(base + "/api/audio/live"))
                             .timeout(Duration.ofSeconds(5)).GET().build(),

@@ -129,6 +129,10 @@ public class Processor {
         return captureMode.get().mode() != CaptureMode.OFF;
     }
 
+    synchronized boolean isRecording() {
+        return audioRecorder != null && audioRecorder.isRecording();
+    }
+
     synchronized boolean isListening() {
         return listener != null;
     }
