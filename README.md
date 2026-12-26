@@ -2,17 +2,16 @@
 
 **DeadParrot** is a Java 25 audio repeater for amateur radio enthusiasts. It monitors a host audio input, detects speech or other audio, records a transmission until silence or a maximum duration is reached, and plays the recording back through a selected audio output.
 
-The project has three ways to operate:
+The project has four ways to operate:
 
 - **GUI:** a Swing/FlatLaf desktop application
 - **Console:** a headless, command-line repeater
 - **Web app:** a browser control panel that manages the host Java Sound repeater
-- **Android app:** a native Android app that brings the web app controls to Android and allows audio monitoring.
-  Available on its own [repository](https://github.com/TechnoZombie/DeadParrot-android-control).
+- **Android app:** a native Android companion app that mirrors the web controls, streams live audio, and keeps monitoring active in the background.
 
 For component responsibilities, runtime flows, state machines, and security boundaries, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
-The GUI, console, and web app all use the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser, with or without recording.
+The GUI, console, web app, and Android app all control the same repeater controller and audio components. Live monitoring can play detected audio through the host output and stream it to a connected browser or Android device, with or without recording.
 
 **Version:** 2.0.0-SNAPSHOT | **Status:** Active Development
 
@@ -67,6 +66,59 @@ http://127.0.0.1:8765/
 ```
 
 The page is idle until **START** or **MONITOR** is pressed. **STOP** stops the selected repeater mode; **MONITOR** separately starts or stops monitoring. Press `Ctrl+C` to shut down the service.
+
+### Android app
+
+The native Android companion provides the same repeater controls as the web panel on a phone:
+
+- Start or stop the repeater and monitor live status.
+- Switch between host and remote audio and adjust remote volume.
+- View the input level, operation mode, settings, audio devices, and console output.
+- Upload a PCM WAV marker or restore the bundled marker.
+- Keep monitoring active when the app is in the background or the screen is locked.
+
+#### Build the APK
+
+The Android app uses JDK 17 or later (JDK 21 recommended) and Android SDK platform 36.
+
+1. Install Android Studio or the Android SDK command-line tools and set `ANDROID_HOME` to the SDK directory.
+2. From the repository root, set `sdk.dir` in `local.properties` only if `ANDROID_HOME` is not configured:
+
+```properties
+sdk.dir=C:\\Users\\YourName\\AppData\\Local\\Android\\Sdk
+```
+
+3. Build the debug APK:
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+The APK is written to `app\build\outputs\apk\debug\app-debug.apk`.
+
+##### Run the build from IntelliJ IDEA
+
+The build can be assigned to IntelliJ's run configuration menu so that it starts from the **Run** button in the IDE header.
+
+1. Open the Android project in IntelliJ IDEA.
+2. In the project root, create `build-apk.ps1` with:
+
+```powershell
+Set-Location "D:\Coding\DeadParrot\android-control"
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot"
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+Replace both paths with the locations used on your machine.
+
+3. Open **Run > Edit Configurations**.
+4. Click **+**, choose **Shell Script** (or **PowerShell** if that option is available), and name the configuration `Build Android APK`.
+5. Set **Interpreter** to `powershell.exe`, or select the PowerShell executable on your system.
+6. Set **Script** to the full path of `build-apk.ps1`, or select **Script text** and paste the script above.
+7. Set the working directory to the Android project directory.
+8. Apply the configuration and select **Build Android APK** in the IDE header.
+9. Click the **Run**/play button to build and test the app and produce the debug APK.
 
 ## Quick Start
 
@@ -124,6 +176,7 @@ Spy mode and marker mode override and exclude each other.
 - Leading ping and periodic marker audio
 - Swing GUI with FlatLaf light/dark themes
 - Browser control with repeater state, settings, devices, tools, and live logs
+- Native Android control with remote live audio and background monitoring
 - Optional live audio monitoring through the host output or a connected browser
 - Input and output Java Sound device selection
 - Input format discovery and validation
@@ -159,6 +212,8 @@ Below the input meter, **SERVICE** indicates whether the web service is reachabl
 The browser does not access the user's microphone. Monitoring resets to off when DeadParrot restarts. Stop both the repeater and monitoring before changing input, output, or format selections.
 
 Remote browser audio uses the same authenticated web API as other remote controls. Remote binding requires `DEADPARROT_WEB_TOKEN`; the web server itself uses HTTP without TLS, so keep it within a trusted network or use a secure tunnel.
+
+The Android app uses this same API. Configure it with the host computer's reachable IP address, port `8765`, and the same bearer token; remote audio also requires `Remote` monitoring mode. Android monitoring uses the host live-stream endpoint and can keep playing in the background. Use only a trusted local network or VPN because the service uses plain HTTP.
 
 ## Configuration
 

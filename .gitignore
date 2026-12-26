@@ -1,8 +1,17 @@
-### IntelliJ IDEA ###
+### IntelliJ IDEA / Android Studio ###
+.idea
+*.iml
 out/
 !**/src/main/**/out/
 !**/src/test/**/out/
-.idea
+
+### Android / Gradle ###
+.gradle/
+build/
+local.properties
+captures/
+*.apk
+*.aab
 
 ### Eclipse ###
 .apt_generated
@@ -29,6 +38,7 @@ bin/
 ### Mac OS ###
 .DS_Store
 
+### Maven ###
 target/
 pom.xml.tag
 pom.xml.releaseBackup
@@ -41,13 +51,10 @@ buildNumber.properties
 # https://github.com/takari/maven-wrapper#usage-without-binary-jar
 .mvn/wrapper/maven-wrapper.jar
 
-# Eclipse m2e generated files
-# Eclipse Core
-.project
-# JDT-specific (Eclipse Java Development Tools)
-.classpath
+### GitHub ###
+/.github
+
+### Other ###
 *.psd
 deadparrot.settings
 deadparrot-marker-uploads/
-/.github/agents/
-/.github/instructions/
