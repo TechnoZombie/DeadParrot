@@ -47,7 +47,7 @@ class WebMonitoringTest {
                         HttpResponse.BodyHandlers.ofInputStream());
                 assertEquals(200, response.statusCode());
                 streams.add(response.body());
-                assertEquals("DPAUD001", new String(response.body().readNBytes(8), StandardCharsets.US_ASCII));
+                assertEquals("DPAUD002", new String(response.body().readNBytes(8), StandardCharsets.US_ASCII));
             }
 
             HttpResponse<String> status = client.send(
@@ -175,17 +175,17 @@ class WebMonitoringTest {
                     HttpResponse.BodyHandlers.ofInputStream());
             assertEquals(200, response.statusCode());
             try (InputStream stream = response.body()) {
-                assertEquals("DPAUD001", new String(stream.readNBytes(8), StandardCharsets.US_ASCII));
+                assertEquals("DPAUD002", new String(stream.readNBytes(8), StandardCharsets.US_ASCII));
                 assertEquals(202, post(client, base + "/api/start", "{}", "application/json").statusCode());
                 publish();
-                assertEquals(12, assertTimeoutPreemptively(Duration.ofSeconds(5),
-                        () -> stream.readNBytes(12)).length);
+                assertEquals(16, assertTimeoutPreemptively(Duration.ofSeconds(5),
+                        () -> stream.readNBytes(16)).length);
                 assertEquals(200, post(client, base + "/api/stop", "{}", "application/json").statusCode());
                 assertTrue(controller.isLiveMonitorEnabled());
                 assertFalse(controller.isRepeaterEnabled());
                 publish();
-                assertEquals(12, assertTimeoutPreemptively(Duration.ofSeconds(5),
-                        () -> stream.readNBytes(12)).length);
+                assertEquals(16, assertTimeoutPreemptively(Duration.ofSeconds(5),
+                        () -> stream.readNBytes(16)).length);
                 assertEquals(200, post(client, base + "/api/audio/live-monitor",
                         "enabled=false", "application/x-www-form-urlencoded").statusCode());
                 assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertEquals(-1, stream.read()));
